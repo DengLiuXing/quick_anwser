@@ -35,6 +35,11 @@ class AboutPage extends StatelessWidget {
                 Text(kAppName, style: theme.textTheme.headlineMedium),
                 const SizedBox(height: 4),
                 Text(
+                  'InstaAnswer',
+                  style: theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+                ),
+                const SizedBox(height: 8),
+                Text(
                   '版本 $version',
                   style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
                 ),

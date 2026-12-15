@@ -1,4 +1,4 @@
-const String kAppName = '快答';
+const String kAppName = '拍立答';
 
 const String kTranslatePrompt = '''你是一个即拍即译的多模态翻译助手。用户会连续拍摄多张照片，每一张照片都是一次独立任务，请只针对当前这一张照片作答，不要假设其他照片的内容。
 

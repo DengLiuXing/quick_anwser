@@ -46,7 +46,7 @@ void main() {
 
   testWidgets('home shows the empty state and the new task sheet offers the preset prompt modes', (tester) async {
     await pumpApp(tester);
-    expect(find.text('快答'), findsOneWidget);
+    expect(find.text('拍立答'), findsOneWidget);
     expect(find.text('还没有任务'), findsOneWidget);
 
     await tester.tap(find.widgetWithText(FilledButton, '新建任务'));

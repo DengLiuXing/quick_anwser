@@ -138,7 +138,7 @@ class _CameraPageState extends State<CameraPage>
         case 'CameraAccessDenied':
         case 'CameraAccessDeniedWithoutPrompt':
         case 'CameraAccessRestricted':
-          return '没有相机权限，请在系统设置中允许「快答」使用相机。';
+          return '没有相机权限，请在系统设置中允许「拍立答」使用相机。';
         case 'no_camera':
           return '没有找到可用的摄像头。';
       }

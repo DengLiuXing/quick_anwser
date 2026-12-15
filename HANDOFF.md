@@ -1,4 +1,4 @@
-# 快答（Quick Answer）交接文档
+# 拍立答（InstaAnswer）交接文档
 
 - 文档日期：2026-12-15
 - 项目位置：`C:\Users\Acer\daily\coding\andorid\quick-anwser`
@@ -7,7 +7,7 @@
 
 ## 1. 项目是什么
 
-“快答”是一个 Flutter 手机应用，核心体验是：
+“拍立答”（InstaAnswer）是一个 Flutter 手机应用，核心体验是：
 
 > 先选好任务提示词，然后连续拍照；每张照片独立发给多模态大模型，答案异步返回，不阻塞下一次拍摄。
 
@@ -46,7 +46,7 @@
 
 ### 3.1 首页
 
-- 应用名“快答”，顶部为标题和当前渠道胶囊。
+- 应用名“拍立答”，顶部为标题和当前渠道胶囊。
 - 右上角菜单：模型配置、应用关于。
 - 历史任务列表卡片：时间、提示词类型、提示词摘要、最多 3 张缩略图、张数和状态。
 - 底部主按钮“新建任务”。
@@ -388,8 +388,8 @@ android/
 
 1. **未真机/真实 Key 实测**：目前只能确认代码分析、单元/Widget 测试和 Debug 编译通过，真实相机与端到端模型效果还需验收。
 2. **Release 仍使用共享调试签名**：`android/app/build.gradle.kts` 的 release 复用仓库内 `android/app/debug.keystore`，用于保证开发者之间 APK 可相互覆盖安装；正式上架前必须改为生产 keystore 并重新生成/验证 Release APK。
-3. **默认应用图标仍是 Flutter 模板图标**：应用名已是“快答”，但 `android/app/src/main/res/mipmap-*` 还没有替换为正式图标。
-4. **README 与 pubspec 描述仍是模板**：`README.md` 还是 Flutter 默认内容，`pubspec.yaml` 的 description 是 `"A new Flutter project."`。下发前建议更新或删除模板说明（本次没有改动它们）。
+3. **默认应用图标仍是 Flutter 模板图标**：应用名已是“拍立答”，但 `android/app/src/main/res/mipmap-*` 还没有替换为正式图标。
+4. **README 与 pubspec 描述已更新**：已从 Flutter 模板文案改为“拍立答 / InstaAnswer”项目说明；后续功能变化需同步维护。
 5. **版本号有硬编码处**：`about_page.dart` 的默认版本是 `1.0.0`，不一定跟 `pubspec.yaml` 的版本自动同步；发版改版本号时要一起检查。
 6. **功能边界**：暂不支持流式回答、失败照片单独重试、删除历史任务、编辑历史任务提示词、图库选图、镜头切换/闪光灯、Token 用量统计、费用控制。
 7. **提示词固定**：这是当前产品规则，不是缺陷；如果后续业务希望调整，需要同时改相机页和新会话逻辑。

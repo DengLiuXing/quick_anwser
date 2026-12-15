@@ -1,4 +1,4 @@
-# 快答 quick_answer · 第一阶段计划
+# 拍立答（InstaAnswer） quick_answer · 第一阶段计划
 
 ## 产品目标
 
@@ -49,7 +49,7 @@
 
 ### 7. Android 配置
 - 清单中加入 `INTERNET`、`CAMERA` 权限和相机特性声明。
-- 应用名改为“快答”；开启 `usesCleartextTraffic`，便于连接局域网 HTTP 自建端点。
+- 应用名改为“拍立答”（英文名 InstaAnswer）；开启 `usesCleartextTraffic`，便于连接局域网 HTTP 自建端点。
 
 ### 8. 应用关于
 - 应用信息、版本号、本地数据与隐私说明、开源许可页入口。
