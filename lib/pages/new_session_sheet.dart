@@ -1,46 +1,75 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../models.dart';
+import '../prompt_tasks.dart';
 import '../theme.dart';
 
-Future<PromptChoice?> showNewSessionSheet(BuildContext context) {
+Future<PromptChoice?> showNewSessionSheet(
+  BuildContext context, {
+  List<PromptTask> tasks = kDefaultPromptTasks,
+}) {
   return showModalBottomSheet<PromptChoice>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
-    builder: (_) => const _NewSessionSheet(),
+    builder: (_) => _NewSessionSheet(tasks: tasks),
   );
 }
 
 class _NewSessionSheet extends StatefulWidget {
-  const _NewSessionSheet();
+  const _NewSessionSheet({required this.tasks});
+
+  final List<PromptTask> tasks;
 
   @override
   State<_NewSessionSheet> createState() => _NewSessionSheetState();
 }
 
 class _NewSessionSheetState extends State<_NewSessionSheet> {
-  final TextEditingController _promptController = TextEditingController();
-  PromptKind _kind = PromptKind.translate;
+  final ExpansibleController _modeController = ExpansibleController();
+  String? _selectedId;
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedId = _initialTaskId();
+  }
+
+  String? _initialTaskId() {
+    for (final task in widget.tasks) {
+      if (task.id == 'ocr') return task.id;
+    }
+    return widget.tasks.isEmpty ? null : widget.tasks.first.id;
+  }
+
+  PromptTask? get _selected {
+    for (final task in widget.tasks) {
+      if (task.id == _selectedId) return task;
+    }
+    return null;
+  }
+
+  bool get _canStart => _selected?.prompt.trim().isNotEmpty ?? false;
+
+  PromptChoice? get _choice {
+    final task = _selected;
+    if (task == null || !_canStart) return null;
+    return PromptChoice(taskId: task.id, taskName: task.name, prompt: task.prompt);
+  }
 
   @override
   void dispose() {
-    _promptController.dispose();
+    _modeController.dispose();
     super.dispose();
   }
-
-  PromptChoice get _choice => _kind.isPreset
-      ? PromptChoice(kind: _kind, prompt: _kind.presetPrompt)
-      : PromptChoice(
-          kind: PromptKind.custom,
-          prompt: _promptController.text.trim(),
-        );
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final canStart = _kind.isPreset || _promptController.text.trim().isNotEmpty;
+    final selected = _selected;
+    final tasks = widget.tasks;
+    final cardColor = scheme.surfaceContainerHighest.withValues(alpha: 0.45);
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
       child: SafeArea(
@@ -79,72 +108,147 @@ class _NewSessionSheetState extends State<_NewSessionSheet> {
               ),
               const SizedBox(height: 20),
               const _SectionLabel('提示词类型'),
-              _ModeOption(
-                icon: Icons.translate_rounded,
-                title: '翻译',
-                subtitle: '识别文字并翻译成中文',
-                selected: _kind == PromptKind.translate,
-                onTap: () => setState(() => _kind = PromptKind.translate),
-              ),
-              const SizedBox(height: 8),
-              _ModeOption(
-                icon: Icons.text_fields_rounded,
-                title: '识别文字',
-                subtitle: '按原样提取图片中的文字',
-                selected: _kind == PromptKind.ocr,
-                onTap: () => setState(() => _kind = PromptKind.ocr),
-              ),
-              const SizedBox(height: 8),
-              _ModeOption(
-                icon: Icons.lightbulb_outline_rounded,
-                title: '解读题目',
-                subtitle: '给出答案和关键步骤',
-                selected: _kind == PromptKind.solve,
-                onTap: () => setState(() => _kind = PromptKind.solve),
-              ),
-              const SizedBox(height: 8),
-              _ModeOption(
-                icon: Icons.edit_outlined,
-                title: '自定义',
-                subtitle: '自己写提示词',
-                selected: _kind == PromptKind.custom,
-                onTap: () => setState(() => _kind = PromptKind.custom),
-              ),
-              const SizedBox(height: 20),
-              _SectionLabel(_kind.isPreset ? '提示词预览' : '自定义提示词'),
-              const SizedBox(height: 8),
-              if (_kind.isPreset)
+              if (tasks.isEmpty)
                 Container(
-                  padding: const EdgeInsets.all(16),
+                  padding: const EdgeInsets.all(18),
                   decoration: BoxDecoration(
-                    color: scheme.surfaceContainerHighest.withValues(alpha: 0.45),
+                    color: cardColor,
                     borderRadius: BorderRadius.circular(kRadiusBlock),
                   ),
                   child: Text(
-                    _kind.presetPrompt,
-                    maxLines: 4,
-                    overflow: TextOverflow.ellipsis,
+                    '还没有可用的任务提示词，请先到「设置 → 任务提示词」中添加或恢复默认。',
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: scheme.onSurfaceVariant,
-                      height: 1.6,
+                      height: 1.5,
                     ),
                   ),
                 )
               else
-                TextField(
-                  controller: _promptController,
-                  minLines: 3,
-                  maxLines: 5,
-                  keyboardType: TextInputType.multiline,
-                  textInputAction: TextInputAction.newline,
-                  onChanged: (_) => setState(() {}),
-                  decoration: const InputDecoration(
-                    hintText: '例如：请只解答照片中的数学题，给出答案和关键步骤。',
+                ExpansionTile(
+                  controller: _modeController,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(kRadiusBlock),
+                  ),
+                  collapsedShape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(kRadiusBlock),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  backgroundColor: cardColor,
+                  collapsedBackgroundColor: cardColor,
+                  textColor: scheme.onSurface,
+                  collapsedTextColor: scheme.onSurface,
+                  iconColor: scheme.onSurfaceVariant,
+                  collapsedIconColor: scheme.onSurfaceVariant,
+                  tilePadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+                  childrenPadding: const EdgeInsets.only(bottom: 6),
+                  expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+                  leading: Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: scheme.primaryContainer,
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(
+                      selected?.icon ?? Icons.auto_awesome_rounded,
+                      size: 22,
+                      color: scheme.onPrimaryContainer,
+                    ),
+                  ),
+                  title: Text(
+                    selected?.name ?? '选择任务',
+                    style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                  ),
+                  subtitle: selected != null && selected.description.trim().isNotEmpty
+                      ? Text(
+                          selected.description,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: scheme.onSurfaceVariant,
+                            height: 1.35,
+                          ),
+                        )
+                      : null,
+                  children: [
+                    Divider(
+                      height: 1,
+                      thickness: 1,
+                      indent: 16,
+                      endIndent: 16,
+                      color: scheme.outlineVariant.withValues(alpha: 0.6),
+                    ),
+                    const SizedBox(height: 6),
+                    RadioGroup<String>(
+                      groupValue: _selectedId,
+                      onChanged: (value) {
+                        if (value == null) return;
+                        setState(() => _selectedId = value);
+                        _modeController.collapse();
+                      },
+                      child: Column(
+                        children: [
+                          for (final task in tasks)
+                            RadioListTile<String>(
+                              value: task.id,
+                              secondary: Icon(
+                                task.icon,
+                                size: 22,
+                                color: _selectedId == task.id
+                                    ? scheme.primary
+                                    : scheme.onSurfaceVariant,
+                              ),
+                              controlAffinity: ListTileControlAffinity.trailing,
+                              activeColor: scheme.primary,
+                              selected: _selectedId == task.id,
+                              contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+                              title: Text(
+                                task.name,
+                                style: theme.textTheme.titleSmall?.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              subtitle: task.description.trim().isEmpty
+                                  ? null
+                                  : Text(
+                                      task.description,
+                                      style: theme.textTheme.bodySmall?.copyWith(
+                                        color: scheme.onSurfaceVariant,
+                                        height: 1.35,
+                                      ),
+                                    ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              if (selected != null) ...[
+                const SizedBox(height: 20),
+                const _SectionLabel('提示词预览'),
+                const SizedBox(height: 12),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 190),
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: cardColor,
+                      borderRadius: BorderRadius.circular(kRadiusBlock),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 18),
+                      child: Text(
+                        selected.prompt,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                          height: 1.6,
+                        ),
+                      ),
+                    ),
                   ),
                 ),
+              ],
               const SizedBox(height: 22),
               FilledButton.icon(
-                onPressed: canStart
+                onPressed: _canStart
                     ? () => Navigator.of(context).pop(_choice)
                     : null,
                 icon: const Icon(Icons.photo_camera_rounded),
@@ -172,81 +276,6 @@ class _SectionLabel extends StatelessWidget {
         style: Theme.of(context).textTheme.titleSmall?.copyWith(
               fontWeight: FontWeight.w700,
             ),
-      ),
-    );
-  }
-}
-
-class _ModeOption extends StatelessWidget {
-  const _ModeOption({
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String title;
-  final String subtitle;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final background = selected
-        ? scheme.primaryContainer
-        : scheme.surfaceContainerHighest.withValues(alpha: 0.45);
-    final foreground = selected ? scheme.onPrimaryContainer : scheme.onSurface;
-    return Material(
-      color: background,
-      borderRadius: BorderRadius.circular(kRadiusBlock),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          child: Row(
-            children: [
-              Icon(icon, size: 22, color: foreground),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                        color: foreground,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      subtitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: selected
-                            ? scheme.onPrimaryContainer
-                            : scheme.onSurfaceVariant,
-                        height: 1.35,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              if (selected) ...[
-                const SizedBox(width: 8),
-                Icon(Icons.check_circle_rounded, size: 20, color: scheme.primary),
-              ],
-            ],
-          ),
-        ),
       ),
     );
   }

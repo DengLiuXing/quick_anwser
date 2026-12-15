@@ -5,6 +5,7 @@ import '../channels.dart';
 import '../format.dart';
 import '../models.dart';
 import '../session_store.dart';
+import '../settings.dart';
 import '../theme.dart';
 import '../vision_service.dart';
 import '../widgets.dart';
@@ -14,6 +15,7 @@ import 'log_page.dart';
 import 'models_page.dart';
 import 'new_session_sheet.dart';
 import 'session_detail_page.dart';
+import 'settings_page.dart';
 
 class HomePage extends StatelessWidget {
   const HomePage({
@@ -22,12 +24,14 @@ class HomePage extends StatelessWidget {
     required this.channels,
     required this.vision,
     this.apiLog,
+    this.settings,
   });
 
   final SessionStore store;
   final ChannelStore channels;
   final VisionService vision;
   final ApiLogStore? apiLog;
+  final SettingsStore? settings;
 
   void _openModels(BuildContext context) {
     Navigator.of(context).push(
@@ -49,6 +53,16 @@ class HomePage extends StatelessWidget {
     );
   }
 
+  void _openSettings(BuildContext context) {
+    final store = settings;
+    if (store == null) return;
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => SettingsPage(settings: store, channels: channels),
+      ),
+    );
+  }
+
   void _openSession(BuildContext context, Session session) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
@@ -58,7 +72,10 @@ class HomePage extends StatelessWidget {
   }
 
   Future<void> _startNewTask(BuildContext context) async {
-    final choice = await showNewSessionSheet(context);
+    final choice = await showNewSessionSheet(
+      context,
+      tasks: settings?.promptTasks ?? kDefaultPromptTasks,
+    );
     if (choice == null || !context.mounted) return;
     final session = store.beginSession(choice);
     await Navigator.of(context).push(
@@ -68,6 +85,7 @@ class HomePage extends StatelessWidget {
           store: store,
           channels: channels,
           vision: vision,
+          settings: settings,
         ),
       ),
     );
@@ -92,9 +110,10 @@ class HomePage extends StatelessWidget {
                     padding: const EdgeInsets.fromLTRB(20, 10, 20, 12),
                     children: [
                       _Header(
-                        onModels: () => _openModels(context),
                         onAbout: () => _openAbout(context),
                         onLogs: apiLog == null ? null : () => _openLogs(context),
+                        onSettings:
+                            settings == null ? null : () => _openSettings(context),
                       ),
                       const SizedBox(height: 14),
                       _ChannelPill(
@@ -153,11 +172,15 @@ class HomePage extends StatelessWidget {
 }
 
 class _Header extends StatelessWidget {
-  const _Header({required this.onModels, required this.onAbout, this.onLogs});
+  const _Header({
+    required this.onAbout,
+    this.onLogs,
+    this.onSettings,
+  });
 
-  final VoidCallback onModels;
   final VoidCallback onAbout;
   final VoidCallback? onLogs;
+  final VoidCallback? onSettings;
 
   @override
   Widget build(BuildContext context) {
@@ -199,21 +222,11 @@ class _Header extends StatelessWidget {
             shape: const CircleBorder(),
           ),
           onSelected: (value) {
-            if (value == 'models') onModels();
             if (value == 'about') onAbout();
             if (value == 'logs') onLogs?.call();
+            if (value == 'settings') onSettings?.call();
           },
           itemBuilder: (context) => [
-            PopupMenuItem<String>(
-              value: 'models',
-              child: Row(
-                children: const [
-                  Icon(Icons.tune_rounded, size: 20),
-                  SizedBox(width: 12),
-                  Text('模型配置'),
-                ],
-              ),
-            ),
             if (onLogs != null)
               PopupMenuItem<String>(
                 value: 'logs',
@@ -222,6 +235,17 @@ class _Header extends StatelessWidget {
                     Icon(Icons.receipt_long_rounded, size: 20),
                     SizedBox(width: 12),
                     Text('请求日志'),
+                  ],
+                ),
+              ),
+            if (onSettings != null)
+              PopupMenuItem<String>(
+                value: 'settings',
+                child: Row(
+                  children: const [
+                    Icon(Icons.settings_outlined, size: 20),
+                    SizedBox(width: 12),
+                    Text('设置'),
                   ],
                 ),
               ),
@@ -348,11 +372,7 @@ class _SessionCard extends StatelessWidget {
     final scheme = theme.colorScheme;
     final shots = session.shots;
     final thumbs = shots.length > 3 ? shots.sublist(shots.length - 3) : shots;
-    final title = switch (session.promptKind) {
-      PromptKind.custom =>
-        session.prompt.trim().isEmpty ? '自定义任务' : session.prompt.trim(),
-      final kind => '${kind.label}任务',
-    };
+    final title = '${session.promptName}任务';
     return AppCard(
       padding: const EdgeInsets.all(18),
       onTap: onTap,
@@ -365,7 +385,7 @@ class _SessionCard extends StatelessWidget {
               children: [
                 Row(
                   children: [
-                    PromptKindChip(kind: session.promptKind),
+                    PromptLabelChip(label: session.promptName),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(

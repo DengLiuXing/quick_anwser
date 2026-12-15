@@ -191,10 +191,10 @@ class StatusChip extends StatelessWidget {
   }
 }
 
-class PromptKindChip extends StatelessWidget {
-  const PromptKindChip({super.key, required this.kind});
+class PromptLabelChip extends StatelessWidget {
+  const PromptLabelChip({super.key, required this.label});
 
-  final PromptKind kind;
+  final String label;
 
   @override
   Widget build(BuildContext context) {
@@ -207,7 +207,7 @@ class PromptKindChip extends StatelessWidget {
         borderRadius: BorderRadius.circular(kRadiusBadge),
       ),
       child: Text(
-        kind.label,
+        label,
         style: theme.textTheme.labelSmall?.copyWith(
           color: color,
           fontWeight: FontWeight.w700,

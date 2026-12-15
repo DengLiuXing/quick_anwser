@@ -89,17 +89,37 @@ void main() {
     });
   });
 
-  test('maps legacy generic prompt kinds to the solve preset', () {
-    expect(promptKindFromJson('generic'), PromptKind.solve);
-    expect(promptKindFromJson('ocr'), PromptKind.ocr);
-    expect(promptKindFromJson('unknown'), PromptKind.solve);
+  test('maps legacy prompt kinds to task names', () {
+    expect(promptNameFromLegacyKind('generic'), '解答题目');
+    expect(promptNameFromLegacyKind('ocr'), '识别文字');
+    expect(promptNameFromLegacyKind('unknown'), '解答题目');
+  });
+
+  test('renames legacy task name to 解答题目', () {
+    final session = Session.fromJson({
+      'id': 's1',
+      'createdAt': '2026-12-14T21:00:00.000',
+      'promptName': '解读题目',
+      'prompt': kSolvePrompt,
+    });
+    expect(session.promptName, '解答题目');
+  });
+
+  test('reads legacy sessions that stored promptKind', () {
+    final session = Session.fromJson({
+      'id': 's1',
+      'createdAt': '2026-12-14T21:00:00.000',
+      'promptKind': 'ocr',
+      'prompt': kOcrPrompt,
+    });
+    expect(session.promptName, '识别文字');
   });
 
   test('round-trips session data', () {
     final session = Session(
       id: 's1',
       createdAt: DateTime(2026, 12, 14, 21, 0),
-      promptKind: PromptKind.custom,
+      promptName: '自定义',
       prompt: '只写答案',
     );
     session.shots.add(Shot(
@@ -112,7 +132,7 @@ void main() {
       Map<String, Object?>.from(jsonDecode(jsonEncode(session.toJson())) as Map),
     );
     expect(decoded.id, 's1');
-    expect(decoded.promptKind, PromptKind.custom);
+    expect(decoded.promptName, '自定义');
     expect(decoded.prompt, '只写答案');
     expect(decoded.shots.single.id, 'a');
     expect(decoded.shots.single.status, ShotStatus.pending);

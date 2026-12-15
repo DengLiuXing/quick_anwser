@@ -60,7 +60,7 @@ class _LogCard extends StatelessWidget {
     final scheme = theme.colorScheme;
     final ok = entry.ok;
     final effort = switch (entry.effort) {
-      'off' => '不思考',
+      'off' => '关闭',
       'low' => '低',
       'medium' => '中',
       'high' => '高',
@@ -87,7 +87,7 @@ class _LogCard extends StatelessWidget {
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
-                  '${entry.model} · 思考$effort',
+                  '${entry.model} · 思考：$effort',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),

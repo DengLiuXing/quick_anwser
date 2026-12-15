@@ -13,6 +13,7 @@ import '../format.dart';
 import '../image_processor.dart';
 import '../models.dart';
 import '../session_store.dart';
+import '../settings.dart';
 import '../theme.dart';
 import '../vision_service.dart';
 import '../widgets.dart';
@@ -24,12 +25,14 @@ class CameraPage extends StatefulWidget {
     required this.store,
     required this.channels,
     required this.vision,
+    this.settings,
   });
 
   final Session session;
   final SessionStore store;
   final ChannelStore channels;
   final VisionService vision;
+  final SettingsStore? settings;
 
   @override
   State<CameraPage> createState() => _CameraPageState();
@@ -39,7 +42,6 @@ class _CameraPageState extends State<CameraPage>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   late final AnimationController _drawerController;
   late final PageController _pageController;
-  final Set<String> _settledShotIds = {};
   Future<void> _processingChain = Future<void>.value();
   CameraController? _controller;
   String? _cameraError;
@@ -76,17 +78,12 @@ class _CameraPageState extends State<CameraPage>
       duration: const Duration(milliseconds: 280),
     )..addStatusListener(_onDrawerStatusChanged);
     _pageController = PageController();
-    widget.store.addListener(_onStoreChanged);
-    for (final shot in widget.session.shots) {
-      if (shot.status != ShotStatus.pending) _settledShotIds.add(shot.id);
-    }
     unawaited(_initCamera());
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    widget.store.removeListener(_onStoreChanged);
     _drawerController.removeStatusListener(_onDrawerStatusChanged);
     _drawerController.dispose();
     _pageController.dispose();
@@ -176,16 +173,6 @@ class _CameraPageState extends State<CameraPage>
     if (mounted) setState(() {});
   }
 
-  void _onStoreChanged() {
-    if (!mounted) return;
-    final shots = widget.session.shots;
-    for (var i = 0; i < shots.length; i++) {
-      final shot = shots[i];
-      if (shot.status == ShotStatus.pending) continue;
-      if (_settledShotIds.add(shot.id)) _openDrawerAt(i);
-    }
-  }
-
   void _revealAt(int index) {
     if (!mounted) return;
     final shots = widget.session.shots;
@@ -253,6 +240,18 @@ class _CameraPageState extends State<CameraPage>
     }
   }
 
+  bool get _autoOpenDrawer => widget.settings?.autoOpenDrawer ?? true;
+
+  void _scheduleAutoReveal(String shotId) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final shots = widget.session.shots;
+      final index = shots.indexWhere((shot) => shot.id == shotId);
+      if (index < 0) return;
+      _openDrawerAt(index);
+    });
+  }
+
   Future<void> _capture() async {
     if (_takingPicture) return;
     final controller = _controller;
@@ -316,6 +315,7 @@ class _CameraPageState extends State<CameraPage>
         task,
       );
       final shot = await store.addShot(session, thumbnail: processed.thumbnail);
+      if (_autoOpenDrawer) _scheduleAutoReveal(shot.id);
       await vision.enqueue(
         session: session,
         shot: shot,
@@ -441,10 +441,7 @@ class _CameraPageState extends State<CameraPage>
                 builder: (context, constraints) {
                   final topInset = media.padding.top;
                   final bottomReserved = 158 + media.padding.bottom;
-                  final drawerHeight = math.max(
-                    constraints.maxHeight * 0.6,
-                    constraints.maxHeight - bottomReserved,
-                  );
+                  final drawerHeight = constraints.maxHeight;
                   final peek = math.min(
                     math.max(topInset + 40, constraints.maxHeight * 0.05),
                     drawerHeight,
@@ -554,6 +551,31 @@ class _CameraPageState extends State<CameraPage>
                           ),
                         ),
                       ),
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        bottom: media.padding.bottom + 56,
+                        child: AnimatedBuilder(
+                          animation: _drawerController,
+                          builder: (context, child) {
+                            final value = _drawerController.value;
+                            final opacity = ((value - 0.5) / 0.5).clamp(0.0, 1.0);
+                            if (opacity <= 0) return const SizedBox.shrink();
+                            return Opacity(
+                              opacity: opacity,
+                              child: IgnorePointer(
+                                ignoring: value < 0.95,
+                                child: child,
+                              ),
+                            );
+                          },
+                          child: Center(
+                            child: _ContinueCaptureButton(
+                              onTap: () => unawaited(_drawerController.reverse()),
+                            ),
+                          ),
+                        ),
+                      ),
                     ],
                   );
                 },
@@ -609,7 +631,7 @@ class _CameraPageState extends State<CameraPage>
               const Icon(Icons.lock_outline_rounded, size: 14, color: Colors.white),
               const SizedBox(width: 5),
               Text(
-                '${session.promptKind.label}任务 · 提示词已锁定',
+                '${session.promptName}任务 · 提示词已锁定',
                 style: const TextStyle(
                   color: Colors.white,
                   fontSize: 12,
@@ -695,17 +717,16 @@ class _CameraPageState extends State<CameraPage>
   ) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final current = shots.isEmpty
-        ? 0
-        : (_pageIndex < 0 ? 0 : (_pageIndex >= shots.length ? shots.length - 1 : _pageIndex));
     final pendingCount =
         shots.where((shot) => shot.status == ShotStatus.pending).length;
+    final doneCount = shots
+        .where((shot) =>
+            shot.status == ShotStatus.done &&
+            (shot.answer?.isNotEmpty ?? false))
+        .length;
     final dragRange = math.max(drawerHeight - peek, 1).toDouble();
     return Material(
       color: scheme.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(bottom: Radius.circular(kRadiusCard)),
-      ),
       clipBehavior: Clip.antiAlias,
       child: Column(
         children: [
@@ -733,6 +754,8 @@ class _CameraPageState extends State<CameraPage>
                           store: widget.store,
                           session: widget.session,
                           shot: shot,
+                          index: index,
+                          total: shots.length,
                           onCopy: shot.status == ShotStatus.done &&
                                   (shot.answer?.isNotEmpty ?? false)
                               ? () => unawaited(_copyAnswer(shot.answer!))
@@ -742,14 +765,24 @@ class _CameraPageState extends State<CameraPage>
                     ),
             ),
           ),
+          SizedBox(height: topInset),
           GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: _toggleDrawer,
             onVerticalDragStart: (_) => _handleDragStart(),
             onVerticalDragUpdate: (details) => _handleDragUpdate(details, dragRange),
             onVerticalDragEnd: _handleDragEnd,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+            child: AnimatedBuilder(
+              animation: _drawerController,
+              builder: (context, child) => Padding(
+                padding: EdgeInsets.fromLTRB(
+                  20,
+                  8,
+                  20,
+                  12 + MediaQuery.of(context).padding.bottom * _drawerController.value,
+                ),
+                child: child,
+              ),
               child: Row(
                 children: [
                   Text(
@@ -768,33 +801,37 @@ class _CameraPageState extends State<CameraPage>
                     ),
                   ),
                   const Spacer(),
-                  Text(
-                    '${shots.isEmpty ? 0 : current + 1} / ${shots.length}',
-                    style: theme.textTheme.labelLarge?.copyWith(
-                      color: scheme.onSurfaceVariant,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  if (pendingCount > 0) ...[
-                    const SizedBox(width: 8),
-                    SizedBox(
-                      width: 14,
-                      height: 14,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: scheme.primary,
+                  if (shots.isNotEmpty)
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: scheme.surfaceContainerHighest,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (pendingCount > 0) ...[
+                            SizedBox(
+                              width: 12,
+                              height: 12,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: scheme.primary,
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                          ],
+                          Text(
+                            '$doneCount/${shots.length}',
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              color: scheme.onSurfaceVariant,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                  ],
-                  const SizedBox(width: 8),
-                  Container(
-                    width: 44,
-                    height: 5,
-                    decoration: BoxDecoration(
-                      color: scheme.outline,
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                  ),
                 ],
               ),
             ),
@@ -810,12 +847,16 @@ class _ShotAnswerCard extends StatelessWidget {
     required this.store,
     required this.session,
     required this.shot,
+    required this.index,
+    required this.total,
     this.onCopy,
   });
 
   final SessionStore store;
   final Session session;
   final Shot shot;
+  final int index;
+  final int total;
   final VoidCallback? onCopy;
 
   @override
@@ -856,7 +897,21 @@ class _ShotAnswerCard extends StatelessWidget {
                           style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
                         ),
                         const SizedBox(height: 6),
-                        StatusChip(status: shot.status),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            StatusChip(status: shot.status),
+                            Text(
+                              '${index + 1}/$total',
+                              style: theme.textTheme.labelMedium?.copyWith(
+                                color: scheme.onSurfaceVariant,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
+                        ),
                       ],
                     ),
                   ),
@@ -1138,6 +1193,35 @@ class _RatioChip extends StatelessWidget {
               color: selected ? Colors.black : Colors.white,
               fontWeight: FontWeight.w700,
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ContinueCaptureButton extends StatelessWidget {
+  const _ContinueCaptureButton({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: '继续拍照',
+      child: Material(
+        color: Colors.white,
+        shape: const CircleBorder(),
+        elevation: 4,
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          customBorder: const CircleBorder(),
+          child: const SizedBox(
+            width: 64,
+            height: 64,
+            child: Icon(Icons.arrow_forward_rounded, size: 30, color: Colors.black87),
           ),
         ),
       ),

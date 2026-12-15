@@ -39,7 +39,7 @@ class SessionDetailPage extends StatelessWidget {
                   children: [
                     Row(
                       children: [
-                        PromptKindChip(kind: session.promptKind),
+                        PromptLabelChip(label: session.promptName),
                         const Spacer(),
                         Text(
                           formatSessionTime(session.createdAt),
@@ -282,7 +282,7 @@ class ShotDetailPage extends StatelessWidget {
                 children: [
                   StatusChip(status: shot.status),
                   const SizedBox(width: 8),
-                  PromptKindChip(kind: session.promptKind),
+                  PromptLabelChip(label: session.promptName),
                   const Spacer(),
                   Text(
                     formatClock(shot.createdAt),

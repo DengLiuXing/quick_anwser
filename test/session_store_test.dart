@@ -34,7 +34,7 @@ void main() {
 
     final reloaded = await openStore();
     final loaded = reloaded.sessions.single;
-    expect(loaded.promptKind, PromptKind.solve);
+    expect(loaded.promptName, '解答题目');
     expect(loaded.shots.single.status, ShotStatus.done);
     expect(loaded.shots.single.answer, '答案 42');
     expect(File(reloaded.thumbnailPath(loaded, loaded.shots.single)!).existsSync(), isTrue);
@@ -64,7 +64,7 @@ void main() {
 
     await Future<void>.delayed(const Duration(milliseconds: 2));
     final second = store.beginSession(
-      const PromptChoice(kind: PromptKind.custom, prompt: '只写答案'),
+      const PromptChoice(taskId: 'custom', taskName: '自定义', prompt: '只写答案'),
     );
     expect(store.sessions.map((session) => session.id), [second.id]);
 

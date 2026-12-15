@@ -42,7 +42,7 @@ class SessionStore extends ChangeNotifier {
     final session = Session(
       id: '${now.microsecondsSinceEpoch}-${_sessionSequence++}',
       createdAt: now,
-      promptKind: choice.kind,
+      promptName: choice.taskName,
       prompt: choice.prompt,
     );
     _sessions.insert(0, session);
