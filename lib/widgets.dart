@@ -1,48 +1,130 @@
 import 'dart:io';
 
-// flutter_markdown 的样式表要求 flutter/material 的 ThemeData，仅用于生成基础调色板。
-// ignore: deprecated_member_use
-import 'package:flutter/material.dart' as material;
-import 'package:flutter_markdown/flutter_markdown.dart';
+import 'package:gpt_markdown/gpt_markdown.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'models.dart';
 import 'session_store.dart';
 import 'theme.dart';
 
-MarkdownStyleSheet buildMarkdownStyleSheet(ThemeData theme) {
-  final raw = theme.brightness == Brightness.dark
-      ? material.ThemeData.dark(useMaterial3: true)
-      : material.ThemeData.light(useMaterial3: true);
-  final base = raw.copyWith(
-    textTheme: raw.textTheme.copyWith(
-      bodyMedium: raw.textTheme.bodyMedium?.copyWith(fontSize: 14) ??
-          const material.TextStyle(fontSize: 14),
-    ),
-  );
-  TextStyle sized(TextStyle? style, double fallback) =>
-      (style ?? const TextStyle()).copyWith(fontSize: style?.fontSize ?? fallback);
+class AnswerMarkdown extends StatelessWidget {
+  const AnswerMarkdown({
+    super.key,
+    required this.data,
+    this.onSwipeLeft,
+    this.onSwipeRight,
+  });
 
-  return MarkdownStyleSheet.fromTheme(base).copyWith(
-    p: sized(theme.textTheme.bodyLarge, 16).copyWith(height: 1.62),
-    h1: sized(theme.textTheme.headlineSmall, 24).copyWith(fontWeight: FontWeight.w700),
-    h2: sized(theme.textTheme.titleLarge, 20).copyWith(fontWeight: FontWeight.w700),
-    h3: sized(theme.textTheme.titleMedium, 17).copyWith(fontWeight: FontWeight.w700),
-    h4: sized(theme.textTheme.titleSmall, 16).copyWith(fontWeight: FontWeight.w600),
-    h5: sized(theme.textTheme.titleSmall, 16),
-    h6: sized(theme.textTheme.titleSmall, 16),
-    code: sized(theme.textTheme.bodyMedium, 14).copyWith(fontFamily: 'monospace'),
-    listBullet: sized(theme.textTheme.bodyLarge, 16),
-    blockquoteDecoration: BoxDecoration(
-      color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
-      borderRadius: BorderRadius.circular(kRadiusTab),
-    ),
-    codeblockDecoration: BoxDecoration(
-      color: theme.colorScheme.surface,
-      borderRadius: BorderRadius.circular(kRadiusTab),
-    ),
-    blockSpacing: 8,
-  );
+  final String data;
+
+  /// 行内横向滚动内容（如代码块）滑到最右端后继续向左滑。
+  final VoidCallback? onSwipeLeft;
+
+  /// 行内横向滚动内容滑到最左端后继续向右滑。
+  final VoidCallback? onSwipeRight;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final bodyStyle = theme.textTheme.bodyLarge?.copyWith(fontSize: 16, height: 1.62);
+    final markdown = SelectionArea(
+      child: GptMarkdown(
+        data,
+        style: bodyStyle,
+        textDirection: Directionality.of(context),
+        useDollarSignsForLatex: true,
+        styleSheet: GptMarkdownStyleSheet(
+          blockSpacing: 8,
+          latex: LatexStyle(
+            textStyle: theme.textTheme.bodyLarge?.copyWith(fontSize: 16),
+            scrollBlockHorizontally: true,
+            padding: const EdgeInsets.symmetric(vertical: 6),
+          ),
+          blockQuote: BlockQuoteStyle(
+            barWidth: 3,
+            barColor: scheme.outlineVariant,
+            backgroundColor: scheme.surfaceContainerHighest.withValues(alpha: 0.4),
+          ),
+          codeBlock: CodeBlockStyle(
+            backgroundColor: scheme.surface,
+            borderColor: scheme.outlineVariant,
+            borderRadius: const Radius.circular(kRadiusTab),
+            fontSize: 14,
+          ),
+          table: TableStyle(
+            borderRadius: const Radius.circular(kRadiusTab),
+          ),
+        ),
+      ),
+    );
+    if (onSwipeLeft == null && onSwipeRight == null) return markdown;
+    return _HorizontalEdgeSwipeListener(
+      onSwipeLeft: onSwipeLeft,
+      onSwipeRight: onSwipeRight,
+      child: markdown,
+    );
+  }
+}
+
+class _HorizontalEdgeSwipeListener extends StatefulWidget {
+  const _HorizontalEdgeSwipeListener({
+    required this.child,
+    this.onSwipeLeft,
+    this.onSwipeRight,
+  });
+
+  final Widget child;
+  final VoidCallback? onSwipeLeft;
+  final VoidCallback? onSwipeRight;
+
+  @override
+  State<_HorizontalEdgeSwipeListener> createState() => _HorizontalEdgeSwipeListenerState();
+}
+
+class _HorizontalEdgeSwipeListenerState extends State<_HorizontalEdgeSwipeListener> {
+  static const double _triggerDistance = 48;
+
+  double _overscroll = 0;
+  bool _triggered = false;
+
+  bool _onNotification(ScrollNotification notification) {
+    if (notification.metrics.axis != Axis.horizontal) return false;
+    if (notification is ScrollStartNotification) {
+      _overscroll = 0;
+      _triggered = false;
+    } else if (notification is OverscrollNotification) {
+      if (_triggered) return false;
+      _overscroll += notification.overscroll;
+      if (_overscroll >= _triggerDistance && widget.onSwipeLeft != null) {
+        _triggered = true;
+        _overscroll = 0;
+        widget.onSwipeLeft!();
+      } else if (_overscroll <= -_triggerDistance && widget.onSwipeRight != null) {
+        _triggered = true;
+        _overscroll = 0;
+        widget.onSwipeRight!();
+      }
+    } else if (notification is ScrollUpdateNotification) {
+      final metrics = notification.metrics;
+      if (metrics.pixels > metrics.minScrollExtent &&
+          metrics.pixels < metrics.maxScrollExtent) {
+        _overscroll = 0;
+      }
+    } else if (notification is ScrollEndNotification) {
+      _overscroll = 0;
+      _triggered = false;
+    }
+    return false;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return NotificationListener<ScrollNotification>(
+      onNotification: _onNotification,
+      child: widget.child,
+    );
+  }
 }
 
 class AppCard extends StatelessWidget {

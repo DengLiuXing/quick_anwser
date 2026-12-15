@@ -1,7 +1,6 @@
 import 'dart:io';
 
 import 'package:flutter/services.dart';
-import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../format.dart';
@@ -350,12 +349,7 @@ class ShotDetailPage extends StatelessWidget {
                         style: theme.textTheme.bodyLarge?.copyWith(color: scheme.onSurfaceVariant),
                       )
                     else
-                      MarkdownBody(
-                        data: answer,
-                        selectable: true,
-                        shrinkWrap: true,
-                        styleSheet: buildMarkdownStyleSheet(theme),
-                      ),
+                      AnswerMarkdown(data: answer),
                   ],
                 ),
               ),

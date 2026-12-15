@@ -5,7 +5,6 @@ import 'dart:math' as math;
 import 'package:camera/camera.dart';
 import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/services.dart';
-import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../channels.dart';
@@ -179,6 +178,19 @@ class _CameraPageState extends State<CameraPage>
     if (index < 0 || index >= shots.length) return;
     _pageIndex = index;
     if (_pageController.hasClients) _pageController.jumpToPage(index);
+  }
+
+  void _goToPage(int target) {
+    final shots = widget.session.shots;
+    if (!mounted || !_pageController.hasClients || target < 0 || target >= shots.length) {
+      return;
+    }
+    _pageIndex = target;
+    unawaited(_pageController.animateToPage(
+      target,
+      duration: const Duration(milliseconds: 280),
+      curve: Curves.easeOutCubic,
+    ));
   }
 
   void _openDrawerAt(int index) {
@@ -760,6 +772,10 @@ class _CameraPageState extends State<CameraPage>
                                   (shot.answer?.isNotEmpty ?? false)
                               ? () => unawaited(_copyAnswer(shot.answer!))
                               : null,
+                          onSwipeLeft: index < shots.length - 1
+                              ? () => _goToPage(index + 1)
+                              : null,
+                          onSwipeRight: index > 0 ? () => _goToPage(index - 1) : null,
                         );
                       },
                     ),
@@ -850,6 +866,8 @@ class _ShotAnswerCard extends StatelessWidget {
     required this.index,
     required this.total,
     this.onCopy,
+    this.onSwipeLeft,
+    this.onSwipeRight,
   });
 
   final SessionStore store;
@@ -858,6 +876,8 @@ class _ShotAnswerCard extends StatelessWidget {
   final int index;
   final int total;
   final VoidCallback? onCopy;
+  final VoidCallback? onSwipeLeft;
+  final VoidCallback? onSwipeRight;
 
   @override
   Widget build(BuildContext context) {
@@ -977,11 +997,10 @@ class _ShotAnswerCard extends StatelessWidget {
                         '模型没有返回内容。',
                         style: theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
                       )
-                    : MarkdownBody(
+                    : AnswerMarkdown(
                         data: answer,
-                        selectable: true,
-                        shrinkWrap: true,
-                        styleSheet: buildMarkdownStyleSheet(theme),
+                        onSwipeLeft: onSwipeLeft,
+                        onSwipeRight: onSwipeRight,
                       ),
                 ShotStatus.error => Container(
                     width: double.infinity,

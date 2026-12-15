@@ -40,11 +40,83 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  test('builds a markdown style sheet without assertion', () {
-    final theme = ThemeData(useMaterial3: true, colorSchemeSeed: const Color(0xFF007AFF));
-    final sheet = buildMarkdownStyleSheet(theme);
-    expect(sheet.p?.fontSize, isNotNull);
-    expect(sheet.code?.fontFamily, 'monospace');
+  testWidgets('AnswerMarkdown renders inline LaTeX together with GFM tables', (tester) async {
+    const data = r'''**1.** \(\operatorname{tr}(A)=2\)，\(\det(A)=0\)。  
+关键步骤：\(A^2=A\) 说明 \(A\) 的特征值只能是 \(0\) 或 \(1\)，且可对角化；\(\operatorname{rank}(A)=2\) 故非零特征值个数为 \(2\)，因此迹为 \(2\)；又因 \(3\times3\) 矩阵秩为 \(2<3\)，故行列式为 \(0\)。
+
+\[
+\frac{a}{b}+\frac{1}{2}\begin{pmatrix}1&0\\0&1\end{pmatrix}
+\]
+
+| 列 | 值 |
+| --- | --- |
+| x | 1 |''';
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: AnswerMarkdown(data: data),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(find.textContaining('Parser Error'), findsNothing);
+    expect(find.byType(Table), findsOneWidget);
+  });
+
+  testWidgets('code block hands horizontal swipe to parent PageView at edges', (tester) async {
+    final controller = PageController();
+    var page = 0;
+    const line =
+        'final value = computeSomething(1234567890, 9876543210); final value = computeSomething(1234567890, 9876543210);';
+    Widget pageContent(int index) => SingleChildScrollView(
+          child: AnswerMarkdown(
+            data: '题目 $index\n\n```dart\n$line\n$line\n```',
+            onSwipeLeft: index < 1
+                ? () => controller.animateToPage(
+                      index + 1,
+                      duration: const Duration(milliseconds: 200),
+                      curve: Curves.easeOut,
+                    )
+                : null,
+            onSwipeRight: index > 0
+                ? () => controller.animateToPage(
+                      index - 1,
+                      duration: const Duration(milliseconds: 200),
+                      curve: Curves.easeOut,
+                    )
+                : null,
+          ),
+        );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: PageView.builder(
+            controller: controller,
+            itemCount: 2,
+            onPageChanged: (index) => page = index,
+            itemBuilder: (context, index) => pageContent(index),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final horizontal = find.byWidgetPredicate(
+      (widget) => widget is SingleChildScrollView && widget.scrollDirection == Axis.horizontal,
+    );
+    expect(horizontal, findsOneWidget);
+
+    await tester.drag(horizontal, const Offset(-1400, 0));
+    await tester.pumpAndSettle();
+    expect(page, 1);
+
+    await tester.drag(horizontal.first, const Offset(1000, 0));
+    await tester.pumpAndSettle();
+    expect(page, 0);
   });
 
   testWidgets('home shows the empty state and the new task sheet offers the preset prompt modes', (tester) async {

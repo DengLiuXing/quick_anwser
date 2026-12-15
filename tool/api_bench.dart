@@ -5,7 +5,7 @@ import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import 'package:image/image.dart' as img;
 
-import '../lib/models.dart';
+import 'package:quick_answer/models.dart';
 
 const String _imageDir =
     r'C:\Users\Acer\AppData\Local\CodeBuddyExtension\Data\355d16b7-fd64-498d-a4bf-8a8d56bc2538\VSCode\355d16b7-fd64-498d-a4bf-8a8d56bc2538\history\6aaa0469519c0f9668ca7a875685454b\c586f4dd804c409680cc9580a3eecb0f\assets';
