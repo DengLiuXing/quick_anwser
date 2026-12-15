@@ -152,8 +152,9 @@ class _ShotSummaryCard extends StatelessWidget {
     final Color previewColor;
     switch (shot.status) {
       case ShotStatus.pending:
-        preview = '正在识别这张照片…';
-        previewColor = scheme.onSurfaceVariant;
+        final partial = shot.answer?.trim() ?? '';
+        preview = partial.isEmpty ? '正在识别这张照片…' : partial;
+        previewColor = partial.isEmpty ? scheme.onSurfaceVariant : scheme.onSurface;
       case ShotStatus.done:
         final answer = shot.answer?.trim() ?? '';
         preview = answer.isEmpty ? '已完成，但答案为空' : answer;

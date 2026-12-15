@@ -12,21 +12,26 @@ import 'package:quick_answer/vision_service.dart';
 class _FakeVisionApi implements VisionApi {
   final Map<int, Completer<String>> calls = {};
   final Map<int, String> prompts = {};
+  final Map<int, void Function(String chunk)?> deltas = {};
 
   @override
   Future<String> ask({
     required ModelChannel channel,
     required String prompt,
     required Uint8List imageBytes,
+    void Function(String chunk)? onDelta,
   }) {
     final id = imageBytes.first;
     prompts[id] = prompt;
+    deltas[id] = onDelta;
     return (calls[id] = Completer<String>()).future;
   }
 
   void complete(int id, String value) => calls[id]!.complete(value);
 
   void fail(int id, Object error) => calls[id]!.completeError(error);
+
+  void emit(int id, String chunk) => deltas[id]!.call(chunk);
 }
 
 Future<void> _waitFor(bool Function() condition) async {
@@ -107,6 +112,45 @@ void main() {
     expect(shots[4].answer, 'answer-4');
     expect(shots[5].answer, 'answer-5');
     expect(api.prompts.values.every((prompt) => prompt == 'prompt'), isTrue);
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+  });
+
+  test('streams partial answer into the pending shot before completion', () async {
+    final store = SessionStore(directoryProvider: () async => temp);
+    await store.init();
+    final api = _FakeVisionApi();
+    final service = VisionService(
+      store: store,
+      channels: ChannelStore(),
+      api: api,
+      channelProvider: () async => const ModelChannel(
+        id: 'test',
+        name: 'Test',
+        baseUrl: 'https://example.com/v1',
+        model: 'vision-model',
+      ),
+    );
+    final session = store.beginSession(PromptChoice.ocr);
+    final shot = await store.addShot(session, thumbnail: Uint8List.fromList([1]));
+    await service.enqueue(
+      session: session,
+      shot: shot,
+      prompt: 'prompt',
+      imageBytes: Uint8List.fromList([1]),
+    );
+    await _waitFor(() => api.deltas.containsKey(1));
+
+    api.emit(1, '第一');
+    await _waitFor(() => shot.answer == '第一');
+    expect(shot.status, ShotStatus.pending);
+
+    api.emit(1, '第二');
+    await _waitFor(() => shot.answer == '第一第二');
+    expect(shot.status, ShotStatus.pending);
+
+    api.complete(1, '第一第二');
+    await _waitFor(() => shot.status == ShotStatus.done);
+    expect(shot.answer, '第一第二');
     await Future<void>.delayed(const Duration(milliseconds: 100));
   });
 }

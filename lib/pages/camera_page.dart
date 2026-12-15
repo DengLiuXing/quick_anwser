@@ -884,6 +884,7 @@ class _ShotAnswerCard extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final answer = shot.answer;
+    final hasPartialAnswer = answer != null && answer.trim().isNotEmpty;
     return Padding(
       padding: const EdgeInsets.fromLTRB(14, 2, 14, 14),
       child: Container(
@@ -892,7 +893,8 @@ class _ShotAnswerCard extends StatelessWidget {
           borderRadius: BorderRadius.circular(kRadiusBlock),
         ),
         clipBehavior: Clip.antiAlias,
-        child: SingleChildScrollView(
+        child: _ShotAnswerScrollView(
+          shot: shot,
           padding: const EdgeInsets.all(14),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -958,37 +960,49 @@ class _ShotAnswerCard extends StatelessWidget {
                       color: scheme.surface,
                       borderRadius: BorderRadius.circular(kRadiusTab),
                     ),
-                    child: Row(
+                    child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2.4,
-                            color: scheme.primary,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                '识别中',
-                                style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2.4,
+                                color: scheme.primary,
                               ),
-                              const SizedBox(height: 3),
-                              Text(
-                                '答案生成后会直接显示在这里，可以继续拍下一张。',
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  color: scheme.onSurfaceVariant,
-                                  height: 1.45,
-                                ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    hasPartialAnswer ? '正在生成答案' : '识别中',
+                                    style: theme.textTheme.titleSmall
+                                        ?.copyWith(fontWeight: FontWeight.w700),
+                                  ),
+                                  if (!hasPartialAnswer) ...[
+                                    const SizedBox(height: 3),
+                                    Text(
+                                      '答案生成后会直接显示在这里，可以继续拍下一张。',
+                                      style: theme.textTheme.bodySmall?.copyWith(
+                                        color: scheme.onSurfaceVariant,
+                                        height: 1.45,
+                                      ),
+                                    ),
+                                  ],
+                                ],
                               ),
-                            ],
-                          ),
+                            ),
+                          ],
                         ),
+                        if (hasPartialAnswer) ...[
+                          const SizedBox(height: 12),
+                          AnswerMarkdown(data: answer),
+                        ],
                       ],
                     ),
                   ),
@@ -1044,6 +1058,57 @@ class _ShotAnswerCard extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _ShotAnswerScrollView extends StatefulWidget {
+  const _ShotAnswerScrollView({
+    required this.shot,
+    required this.padding,
+    required this.child,
+  });
+
+  final Shot shot;
+  final EdgeInsetsGeometry padding;
+  final Widget child;
+
+  @override
+  State<_ShotAnswerScrollView> createState() => _ShotAnswerScrollViewState();
+}
+
+class _ShotAnswerScrollViewState extends State<_ShotAnswerScrollView> {
+  final ScrollController _controller = ScrollController();
+  int _lastPendingLength = 0;
+
+  @override
+  void didUpdateWidget(covariant _ShotAnswerScrollView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final shot = widget.shot;
+    final length = shot.answer?.length ?? 0;
+    if (shot.status == ShotStatus.pending && length > _lastPendingLength) {
+      _lastPendingLength = length;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_controller.hasClients) return;
+        _controller.jumpTo(_controller.position.maxScrollExtent);
+      });
+    } else if (shot.status != ShotStatus.pending) {
+      _lastPendingLength = 0;
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SingleChildScrollView(
+      controller: _controller,
+      padding: widget.padding,
+      child: widget.child,
     );
   }
 }

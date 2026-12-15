@@ -23,7 +23,7 @@ void main() {
       imageBytes: Uint8List.fromList([1, 2, 3]),
     );
     expect(request['model'], 'vision-model');
-    expect(request['stream'], false);
+    expect(request['stream'], true);
     expect(request.containsKey('reasoning_effort'), isFalse);
 
     final fastRequest = buildVisionRequest(
@@ -160,6 +160,47 @@ void main() {
         isA<VisionApiException>().having((error) => error.message, 'message', contains('模型返回了空答案')),
       ),
     );
+  });
+
+  test('streams SSE deltas incrementally and records reasoning length', () async {
+    final log = ApiLogStore();
+    final sse = [
+      'data: {"choices":[{"delta":{"reasoning_content":"思考"}}]}',
+      '',
+      'data: {"choices":[{"delta":{"content":"第一"}}]}',
+      '',
+      'data: {"choices":[{"delta":{"content":"第二"}}]}',
+      '',
+      'data: [DONE]',
+      '',
+    ].join('\n');
+    final client = OpenAiVisionClient(
+      log: log,
+      client: MockClient((request) async {
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        expect(body['stream'], true);
+        return http.Response(
+          sse,
+          200,
+          headers: {'content-type': 'text/event-stream; charset=utf-8'},
+        );
+      }),
+    );
+
+    final chunks = <String>[];
+    final answer = await client.ask(
+      channel: channel,
+      prompt: '题目',
+      imageBytes: Uint8List.fromList([1]),
+      onDelta: chunks.add,
+    );
+
+    expect(answer, '第一第二');
+    expect(chunks, ['第一', '第二']);
+    final entry = log.entries.single;
+    expect(entry.ok, isTrue);
+    expect(entry.answerChars, 4);
+    expect(entry.reasoningChars, 2);
   });
 
   test('records request duration and reasoning length in the log', () async {

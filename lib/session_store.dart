@@ -88,6 +88,12 @@ class SessionStore extends ChangeNotifier {
     await _save(session);
   }
 
+  void appendShotAnswer(Session session, Shot shot, String chunk) {
+    if (shot.status != ShotStatus.pending || chunk.isEmpty) return;
+    shot.answer = (shot.answer ?? '') + chunk;
+    notifyListeners();
+  }
+
   Future<void> failShot(Session session, Shot shot, String error) async {
     if (shot.status != ShotStatus.pending) return;
     shot

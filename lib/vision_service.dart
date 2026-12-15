@@ -65,6 +65,7 @@ class VisionService {
         channel: job.channel,
         prompt: job.prompt,
         imageBytes: job.imageBytes,
+        onDelta: (chunk) => store.appendShotAnswer(job.session, job.shot, chunk),
       );
       await store.completeShot(job.session, job.shot, answer);
     } catch (error) {

@@ -13,6 +13,7 @@ abstract interface class VisionApi {
     required ModelChannel channel,
     required String prompt,
     required Uint8List imageBytes,
+    void Function(String chunk)? onDelta,
   });
 }
 
@@ -50,7 +51,7 @@ Map<String, Object?> buildVisionRequest({
         ],
       },
     ],
-    'stream': false,
+    'stream': true,
   };
 }
 
@@ -67,6 +68,7 @@ class OpenAiVisionClient implements VisionApi {
     required ModelChannel channel,
     required String prompt,
     required Uint8List imageBytes,
+    void Function(String chunk)? onDelta,
   }) async {
     final startedAt = DateTime.now();
     try {
@@ -74,6 +76,7 @@ class OpenAiVisionClient implements VisionApi {
         channel: channel,
         prompt: prompt,
         imageBytes: imageBytes,
+        onDelta: onDelta,
       );
       _record(
         startedAt: startedAt,
@@ -96,6 +99,18 @@ class OpenAiVisionClient implements VisionApi {
         error: error.message,
       );
       rethrow;
+    } catch (error) {
+      final wrapped = VisionApiException('请求失败：$error');
+      _record(
+        startedAt: startedAt,
+        channel: channel,
+        prompt: prompt,
+        imageBytes: imageBytes,
+        answerChars: 0,
+        reasoningChars: 0,
+        error: wrapped.message,
+      );
+      throw wrapped;
     }
   }
 
@@ -103,6 +118,7 @@ class OpenAiVisionClient implements VisionApi {
     required ModelChannel channel,
     required String prompt,
     required Uint8List imageBytes,
+    void Function(String chunk)? onDelta,
   }) async {
     final Uri uri;
     try {
@@ -114,19 +130,29 @@ class OpenAiVisionClient implements VisionApi {
       throw const VisionApiException('接口地址需以 http:// 或 https:// 开头');
     }
     final key = (channel.apiKey ?? '').trim();
-    final headers = {
-      'Content-Type': 'application/json',
-      'Accept': 'application/json',
-      if (key.isNotEmpty) 'Authorization': 'Bearer $key',
-    };
-    final body = jsonEncode(buildVisionRequest(
-      channel: channel,
-      prompt: prompt,
-      imageBytes: imageBytes,
-    ));
-    final http.Response response;
+    final request = http.Request('POST', uri)
+      ..headers.addAll({
+        'Content-Type': 'application/json',
+        'Accept': 'text/event-stream',
+        if (key.isNotEmpty) 'Authorization': 'Bearer $key',
+      })
+      ..bodyBytes = utf8.encode(jsonEncode(buildVisionRequest(
+        channel: channel,
+        prompt: prompt,
+        imageBytes: imageBytes,
+      )));
     try {
-      response = await _client.post(uri, headers: headers, body: body).timeout(timeout);
+      final response = await _client.send(request).timeout(timeout);
+      final contentType = response.headers['content-type']?.toLowerCase() ?? '';
+      if (contentType.contains('application/json') ||
+          response.statusCode < 200 ||
+          response.statusCode >= 300) {
+        final raw = await _readBody(response);
+        return _parseResponseBody(response.statusCode, raw);
+      }
+      return await _parseStream(response, onDelta: onDelta);
+    } on VisionApiException {
+      rethrow;
     } on TimeoutException {
       throw const VisionApiException('请求超时，请检查网络或稍后重试');
     } on HandshakeException {
@@ -138,7 +164,77 @@ class OpenAiVisionClient implements VisionApi {
     } catch (error) {
       throw VisionApiException('请求失败：$error');
     }
-    return _parseResponse(response);
+  }
+
+  Future<String> _readBody(http.StreamedResponse response) async {
+    final bytes = await response.stream.toBytes().timeout(timeout);
+    return utf8.decode(bytes, allowMalformed: true);
+  }
+
+  Future<_ApiAnswer> _parseStream(
+    http.StreamedResponse response, {
+    void Function(String chunk)? onDelta,
+  }) async {
+    final answer = StringBuffer();
+    final rawFallback = StringBuffer();
+    var sawData = false;
+    var reasoningChars = 0;
+    String? refusal;
+    final lines = response.stream
+        .transform(utf8.decoder)
+        .transform(const LineSplitter())
+        .timeout(timeout);
+    await for (final line in lines) {
+      final trimmed = line.trim();
+      if (trimmed.isEmpty) continue;
+      if (!trimmed.startsWith('data:')) {
+        if (!sawData) rawFallback.writeln(line);
+        continue;
+      }
+      sawData = true;
+      final payload = trimmed.substring(5).trim();
+      if (payload.isEmpty) continue;
+      if (payload == '[DONE]') break;
+      final Object? decoded;
+      try {
+        decoded = jsonDecode(payload);
+      } on FormatException {
+        throw const VisionApiException('服务器返回了无法解析的响应');
+      }
+      if (decoded is! Map) continue;
+      final error = _extractErrorMessage(decoded);
+      if (error != null && decoded['choices'] is! List) {
+        throw VisionApiException('模型返回错误：$error');
+      }
+      final choices = decoded['choices'];
+      if (choices is! List || choices.isEmpty) continue;
+      final first = choices.first;
+      if (first is! Map) continue;
+      final delta = first['delta'];
+      final message = first['message'];
+      final part = delta is Map ? delta : (message is Map ? message : null);
+      if (part == null) continue;
+      final text = _extractContentText(part['content']);
+      if (text != null && text.isNotEmpty) {
+        answer.write(text);
+        onDelta?.call(text);
+      }
+      final chunkRefusal = part['refusal'];
+      if (chunkRefusal is String && chunkRefusal.trim().isNotEmpty) {
+        refusal = chunkRefusal.trim();
+      }
+      reasoningChars += _reasoningLength(part);
+    }
+    final fallback = rawFallback.toString().trim();
+    if (!sawData && fallback.isNotEmpty) {
+      return _parseResponseBody(200, fallback);
+    }
+    final trimmed = answer.toString().trim();
+    if (trimmed.isEmpty) {
+      if (refusal != null) throw VisionApiException('模型拒绝回答：$refusal');
+      throw const VisionApiException('模型返回了空答案');
+    }
+    return _ApiAnswer(trimmed, reasoningChars);
   }
 
   void _record({
@@ -171,15 +267,13 @@ class _ApiAnswer {
   final int reasoningChars;
 }
 
-_ApiAnswer _parseResponse(http.Response response) {
-  final raw = utf8.decode(response.bodyBytes, allowMalformed: true);
+_ApiAnswer _parseResponseBody(int status, String raw) {
   Object? decoded;
   try {
     decoded = jsonDecode(raw);
   } on FormatException {
     decoded = null;
   }
-  final status = response.statusCode;
   if (status < 200 || status >= 300) {
     final detail = _extractErrorMessage(decoded) ?? _shorten(raw.trim());
     final suffix = detail.isEmpty ? '' : '：$detail';
@@ -205,17 +299,7 @@ _ApiAnswer _parseResponse(http.Response response) {
   if (message is! Map) {
     throw const VisionApiException('服务器返回了无法解析的响应');
   }
-  final content = message['content'];
-  String? text;
-  if (content is String) {
-    text = content;
-  } else if (content is List) {
-    final buffer = StringBuffer();
-    for (final part in content) {
-      if (part is Map && part['text'] is String) buffer.write(part['text']);
-    }
-    text = buffer.toString();
-  }
+  final text = _extractContentText(message['content']);
   final trimmed = text?.trim() ?? '';
   if (trimmed.isEmpty) {
     final refusal = message['refusal'];
@@ -225,6 +309,18 @@ _ApiAnswer _parseResponse(http.Response response) {
     throw const VisionApiException('模型返回了空答案');
   }
   return _ApiAnswer(trimmed, _reasoningLength(message));
+}
+
+String? _extractContentText(Object? content) {
+  if (content is String) return content;
+  if (content is List) {
+    final buffer = StringBuffer();
+    for (final part in content) {
+      if (part is Map && part['text'] is String) buffer.write(part['text']);
+    }
+    return buffer.toString();
+  }
+  return null;
 }
 
 int _reasoningLength(Map message) {
