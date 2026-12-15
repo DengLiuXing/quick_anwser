@@ -1,6 +1,6 @@
 # 快答（Quick Answer）交接文档
 
-- 文档日期：2026-12-14
+- 文档日期：2026-12-15
 - 项目位置：`C:\Users\Acer\daily\coding\andorid\quick-anwser`
 - 当前阶段：第一阶段 MVP 完成，可用于内部测试；尚未完成真机相机实测和真实 API Key 联调
 - 相关文档：[PLAN.md](PLAN.md)（第一阶段实施计划与设计记录）
@@ -32,7 +32,7 @@
 | Debug APK 构建 | 通过 | 产物见下方 |
 | 真机安装与相机实测 | 未进行 | 需在 Android 真机走验收清单 |
 | 真实 API Key 联调 | 未进行 | 需要至少一个可用的多模态模型 Key |
-| Release 签名与 Release 包 | 未进行 | 当前 release 配置仍使用 debug 签名 |
+| Release 签名与 Release 包 | 已构建（共享调试签名） | release 复用仓库内 `android/app/debug.keystore`，仅用于内部/测试分发；正式上架仍需生产签名 |
 | iOS/其他平台 | 未适配/未验证 | 仅按 Android 交付 |
 
 当前 Debug APK：
@@ -156,7 +156,7 @@ flutter run
 flutter build apk --debug
 ```
 
-正式包（当前配置还未完成正式签名）：
+构建 Release 包（当前复用仓库内共享调试签名，仅用于内部/测试分发，不是正式上架签名）：
 
 ```powershell
 flutter build apk --release
@@ -169,6 +169,23 @@ adb install -r build\app\outputs\flutter-apk\app-debug.apk
 ```
 
 首次 Gradle 构建在这台机器上耗时约 285 秒，并自动安装了 CMake 3.22.1；后续构建会更快。
+
+### 4.4 共享调试签名（必读）
+
+仓库内 `android/app/debug.keystore` 是团队共享的调试签名，已被 `android/app/build.gradle.kts` 的 `signingConfigs.debug` 引用；`release` 构建也复用该配置。**所有开发者必须使用这份签名，不要改用自己的 `~/.android/debug.keystore`。**
+
+- 签名信息：JKS，别名 `androiddebugkey`，store/key 密码均为 `android`，DN 为 `CN=Android Debug, O=Android, C=US`。
+- 证书 SHA-256：`E6:7D:26:95:D6:5D:C8:6C:7B:0B:60:6A:9A:29:7D:23:48:F7:C1:43:EF:24:26:6D:63:6D:23:53:EF:09:56:97`。
+- `android/.gitignore` 只对 `app/debug.keystore` 放行；其他 `*.keystore`、`*.jks` 仍被忽略，生产 keystore 不要提交。
+- 不要删除/替换该文件，也不要在 `build.gradle.kts` 中修改 `storeFile`、`keyAlias` 或密码。否则同一台设备安装不同开发者的包时会报签名冲突（“应用未安装”）。
+- 校验构建产物签名是否与仓库 keystore 一致：
+
+```powershell
+keytool -list -v -keystore android\app\debug.keystore -storepass android
+& "$env:ANDROID_HOME\build-tools\36.0.0\apksigner.bat" verify --print-certs build\app\outputs\flutter-apk\app-release.apk
+```
+
+`apksigner` 输出的 `Signer #1 certificate SHA-256 digest` 应为 `e67d2695d65dc86c7b0b606a9a297d2348f7c143ef24266d636d2353ef095697`（不带冒号的小写形式）。若指纹不一致，先用 `git status` / `git diff` 检查 `android/app/build.gradle.kts` 和 keystore 是否被本地改动。
 
 ## 5. 模型接入与接口约定
 
@@ -344,7 +361,7 @@ android/
 - 未在真实 Android 设备上安装、启动过该 APK。
 - 未验证真机相机权限、预览旋转、前后台切换、连续拍摄性能。
 - 未使用真实 API Key 调用 DeepSeek 或其他模型，也没有验证真实图片识别的准确性和耗时。
-- 未构建 Release APK。
+- 未使用生产签名构建 Release APK；当前 Release 仅使用共享调试签名。
 
 ## 9. 真机验收清单
 
@@ -370,7 +387,7 @@ android/
 ## 10. 已知限制与风险
 
 1. **未真机/真实 Key 实测**：目前只能确认代码分析、单元/Widget 测试和 Debug 编译通过，真实相机与端到端模型效果还需验收。
-2. **Release 签名未配置**：`android/app/build.gradle.kts` 的 release 当前使用 debug 签名，并带有 TODO。正式下发前必须改为自己的 keystore，并生成/验证 Release APK。
+2. **Release 仍使用共享调试签名**：`android/app/build.gradle.kts` 的 release 复用仓库内 `android/app/debug.keystore`，用于保证开发者之间 APK 可相互覆盖安装；正式上架前必须改为生产 keystore 并重新生成/验证 Release APK。
 3. **默认应用图标仍是 Flutter 模板图标**：应用名已是“快答”，但 `android/app/src/main/res/mipmap-*` 还没有替换为正式图标。
 4. **README 与 pubspec 描述仍是模板**：`README.md` 还是 Flutter 默认内容，`pubspec.yaml` 的 description 是 `"A new Flutter project."`。下发前建议更新或删除模板说明（本次没有改动它们）。
 5. **版本号有硬编码处**：`about_page.dart` 的默认版本是 `1.0.0`，不一定跟 `pubspec.yaml` 的版本自动同步；发版改版本号时要一起检查。
@@ -387,7 +404,7 @@ android/
 ## 11. 下发前必须确认
 
 - [ ] 按第 9 节在目标真机完成一轮验收，至少覆盖真实 Key、连续拍摄、乱序回答、中断恢复、权限拒绝。
-- [ ] 配置正式签名 keystore，执行 `flutter build apk --release` 并安装验证；不要把 Debug APK 当作正式包对外分发。
+- [ ] 内部测试统一使用仓库共享 `android/app/debug.keystore`（见 4.4）；正式上架前另外配置生产签名 keystore，执行 `flutter build apk --release` 并安装验证；不要把 Debug APK 当作正式包对外分发。
 - [ ] 决定是否保留全局明文 HTTP；若面向公网用户，优先考虑只允许 HTTPS。
 - [ ] 同步版本号（`pubspec.yaml` 与关于页默认版本）、替换应用图标、清理模板 README/pubspec 描述。
 - [ ] 对外说明会向用户配置的模型服务发送照片和提示词，API Key 由用户自行提供并保存在设备安全存储中。
@@ -408,6 +425,8 @@ android/
 - 源码：`C:\Users\Acer\daily\coding\andorid\quick-anwser`
 - 计划与设计记录：`C:\Users\Acer\daily\coding\andorid\quick-anwser\PLAN.md`
 - 交接文档：`C:\Users\Acer\daily\coding\andorid\quick-anwser\HANDOFF.md`
+- 共享调试签名：`C:\Users\Acer\daily\coding\andorid\quick-anwser\android\app\debug.keystore`（团队统一，勿替换）
 - 当前内部测试包：`C:\Users\Acer\daily\coding\andorid\quick-anwser\build\app\outputs\flutter-apk\app-debug.apk`
+- 当前 Release 测试包：`C:\Users\Acer\daily\coding\andorid\quick-anwser\build\app\outputs\flutter-apk\app-release.apk`
 - 构建日志：`C:\Users\Acer\daily\coding\andorid\quick-anwser\build\build_apk.log`
-- 接手后第一步：按第 4 节配置环境 → 运行 `flutter test` → 在真机安装并执行第 9 节验收 → 处理第 11 节的发布前事项
+- 接手后第一步：按第 4 节配置环境 → 阅读 4.4 并确认使用共享调试签名 → 运行 `flutter test` → 在真机安装并执行第 9 节验收 → 处理第 11 节的发布前事项
