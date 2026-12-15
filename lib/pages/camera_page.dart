@@ -63,6 +63,9 @@ class _CameraPageState extends State<CameraPage>
     (label: '16:9', value: 1.7777777777777777),
   ];
 
+  static const double _frameEdgeGap = 4;
+  static const double _frameSizeBoost = 1.15;
+
   bool get _isResumed {
     final state = WidgetsBinding.instance.lifecycleState;
     return state == null || state == AppLifecycleState.resumed;
@@ -358,15 +361,27 @@ class _CameraPageState extends State<CameraPage>
 
   Rect _frameRect(
     Size screen,
-    double topLimit,
-    double bottomLimit,
+    double safeTop,
+    double safeBottom,
     Offset? center,
   ) {
-    final area = Rect.fromLTRB(16, topLimit, screen.width - 16, bottomLimit);
-    final maxWidth = area.width * 0.86;
-    final width = math.min(maxWidth, area.height * _frameRatio);
+    final area = Rect.fromLTRB(
+      _frameEdgeGap,
+      _frameEdgeGap,
+      screen.width - _frameEdgeGap,
+      screen.height - _frameEdgeGap,
+    );
+    final reference = Rect.fromLTRB(16, safeTop, screen.width - 16, safeBottom);
+    final legacyWidth = math.min(
+      reference.width * 0.86,
+      reference.height * _frameRatio,
+    );
+    final width = math.min(
+      legacyWidth * _frameSizeBoost,
+      math.min(area.width, area.height * _frameRatio),
+    );
     final height = width / _frameRatio;
-    final target = center ?? area.center;
+    final target = center ?? Offset(screen.width / 2, reference.center.dy);
     final halfW = width / 2;
     final halfH = height / 2;
     final cx = target.dx.clamp(area.left + halfW, area.right - halfW).toDouble();

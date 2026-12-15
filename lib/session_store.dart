@@ -18,6 +18,7 @@ class SessionStore extends ChangeNotifier {
 
   final DirectoryProvider _directoryProvider;
   final List<Session> _sessions = [];
+  final Set<String> _deletedSessionIds = {};
   final Map<String, Future<void>> _pendingSaves = {};
   Directory? _root;
   Future<void>? _initFuture;
@@ -51,6 +52,7 @@ class SessionStore extends ChangeNotifier {
   }
 
   Future<Shot> addShot(Session session, {required Uint8List thumbnail}) async {
+    if (_deletedSessionIds.contains(session.id)) throw StateError('会话已删除');
     final root = _root;
     if (root == null) throw StateError('SessionStore 尚未初始化');
     final now = DateTime.now();
@@ -79,6 +81,7 @@ class SessionStore extends ChangeNotifier {
   }
 
   Future<void> completeShot(Session session, Shot shot, String answer) async {
+    if (_deletedSessionIds.contains(session.id)) return;
     if (shot.status != ShotStatus.pending) return;
     shot
       ..answer = answer
@@ -89,12 +92,14 @@ class SessionStore extends ChangeNotifier {
   }
 
   void appendShotAnswer(Session session, Shot shot, String chunk) {
+    if (_deletedSessionIds.contains(session.id)) return;
     if (shot.status != ShotStatus.pending || chunk.isEmpty) return;
     shot.answer = (shot.answer ?? '') + chunk;
     notifyListeners();
   }
 
   Future<void> failShot(Session session, Shot shot, String error) async {
+    if (_deletedSessionIds.contains(session.id)) return;
     if (shot.status != ShotStatus.pending) return;
     shot
       ..answer = null
@@ -102,6 +107,29 @@ class SessionStore extends ChangeNotifier {
       ..status = ShotStatus.error;
     notifyListeners();
     await _save(session);
+  }
+
+  Future<void> deleteSessions(Iterable<Session> targets) async {
+    final ids = <String>{};
+    for (final session in targets) {
+      if (_deletedSessionIds.contains(session.id)) continue;
+      ids.add(session.id);
+    }
+    if (ids.isEmpty) return;
+    _deletedSessionIds.addAll(ids);
+    _sessions.removeWhere((session) => ids.contains(session.id));
+    notifyListeners();
+    final root = _root;
+    for (final id in ids) {
+      final pending = _pendingSaves[id];
+      if (pending != null) {
+        try {
+          await pending;
+        } catch (_) {}
+      }
+      _pendingSaves.remove(id);
+      if (root != null) await _deleteDir(Directory(_join(root.path, id)));
+    }
   }
 
   Future<void> removeIfEmpty(Session session) async {
@@ -178,6 +206,7 @@ class SessionStore extends ChangeNotifier {
   Future<void> _writeSession(Session session) async {
     final root = _root;
     if (root == null) return;
+    if (_deletedSessionIds.contains(session.id)) return;
     final dir = Directory(_join(root.path, session.id));
     await dir.create(recursive: true);
     final file = File(_join(dir.path, 'session.json'));

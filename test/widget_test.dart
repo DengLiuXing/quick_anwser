@@ -182,6 +182,45 @@ void main() {
     expect(find.text('请把图片中的表格提取为 Markdown 表格。'), findsOneWidget);
   });
 
+  testWidgets('home batch deletes selected history records', (tester) async {
+    await tester.runAsync(() async {
+      final bytes = img.encodeJpg(img.Image(width: 8, height: 8));
+      final solve = store.beginSession(PromptChoice.solve);
+      final solveShot = await store.addShot(solve, thumbnail: Uint8List.fromList(bytes));
+      await store.completeShot(solve, solveShot, '答案 42');
+      await Future<void>.delayed(const Duration(milliseconds: 2));
+      final ocr = store.beginSession(PromptChoice.ocr);
+      final ocrShot = await store.addShot(ocr, thumbnail: Uint8List.fromList(bytes));
+      await store.completeShot(ocr, ocrShot, '文字');
+    });
+
+    await pumpApp(tester);
+    expect(find.text('历史任务'), findsOneWidget);
+    await tester.tap(find.text('管理'));
+    await tester.pump();
+    expect(find.text('已选 0 项'), findsOneWidget);
+    expect(find.text('请选择要删除的记录'), findsOneWidget);
+
+    await tester.tap(find.text('解答题目任务'));
+    await tester.pump();
+    expect(find.text('已选 1 项'), findsOneWidget);
+    expect(find.text('删除所选（1）'), findsOneWidget);
+
+    await tester.tap(find.text('全选'));
+    await tester.pump();
+    expect(find.text('已选 2 项'), findsOneWidget);
+    expect(find.text('取消全选'), findsOneWidget);
+
+    await tester.tap(find.text('删除所选（2）'));
+    await tester.pumpAndSettle();
+    expect(find.text('删除历史记录？'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, '删除'));
+    await tester.pumpAndSettle();
+
+    expect(store.sessions, isEmpty);
+    expect(find.text('还没有任务'), findsOneWidget);
+  });
+
   testWidgets('home lists history and opens the session review', (tester) async {
     await tester.runAsync(() async {
       final session = store.beginSession(PromptChoice.solve);

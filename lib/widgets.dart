@@ -132,6 +132,7 @@ class AppCard extends StatelessWidget {
     super.key,
     required this.child,
     this.onTap,
+    this.onLongPress,
     this.padding = const EdgeInsets.all(20),
     this.radius = kRadiusCard,
     this.color,
@@ -139,6 +140,7 @@ class AppCard extends StatelessWidget {
 
   final Widget child;
   final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
   final EdgeInsetsGeometry padding;
   final double radius;
   final Color? color;
@@ -151,10 +153,11 @@ class AppCard extends StatelessWidget {
       color: color ?? theme.colorScheme.surface,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(radius)),
       clipBehavior: Clip.antiAlias,
-      child: onTap == null
+      child: onTap == null && onLongPress == null
           ? content
           : InkWell(
               onTap: onTap,
+              onLongPress: onLongPress,
               borderRadius: BorderRadius.circular(radius),
               child: content,
             ),

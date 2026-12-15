@@ -17,7 +17,7 @@ import 'new_session_sheet.dart';
 import 'session_detail_page.dart';
 import 'settings_page.dart';
 
-class HomePage extends StatelessWidget {
+class HomePage extends StatefulWidget {
   const HomePage({
     super.key,
     required this.store,
@@ -32,6 +32,20 @@ class HomePage extends StatelessWidget {
   final VisionService vision;
   final ApiLogStore? apiLog;
   final SettingsStore? settings;
+
+  @override
+  State<HomePage> createState() => _HomePageState();
+}
+
+class _HomePageState extends State<HomePage> {
+  bool _managing = false;
+  final Set<String> _selectedIds = {};
+
+  SessionStore get store => widget.store;
+  ChannelStore get channels => widget.channels;
+  VisionService get vision => widget.vision;
+  ApiLogStore? get apiLog => widget.apiLog;
+  SettingsStore? get settings => widget.settings;
 
   void _openModels(BuildContext context) {
     Navigator.of(context).push(
@@ -92,79 +106,229 @@ class HomePage extends StatelessWidget {
     await store.removeIfEmpty(session);
   }
 
+  void _enterManaging([Session? initial]) {
+    setState(() {
+      _managing = true;
+      _selectedIds.clear();
+      if (initial != null) _selectedIds.add(initial.id);
+    });
+  }
+
+  void _exitManaging() {
+    if (!_managing && _selectedIds.isEmpty) return;
+    setState(() {
+      _managing = false;
+      _selectedIds.clear();
+    });
+  }
+
+  void _toggleSelected(Session session) {
+    setState(() {
+      if (!_selectedIds.remove(session.id)) _selectedIds.add(session.id);
+    });
+  }
+
+  void _toggleSelectAll(List<Session> sessions) {
+    setState(() {
+      final allSelected = sessions.isNotEmpty &&
+          sessions.every((session) => _selectedIds.contains(session.id));
+      if (allSelected) {
+        _selectedIds.clear();
+      } else {
+        _selectedIds
+          ..clear()
+          ..addAll(sessions.map((session) => session.id));
+      }
+    });
+  }
+
+  Future<void> _confirmDelete(List<Session> sessions) async {
+    final targets = sessions
+        .where((session) => _selectedIds.contains(session.id))
+        .toList(growable: false);
+    if (targets.isEmpty) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        final scheme = Theme.of(dialogContext).colorScheme;
+        return AlertDialog(
+          title: const Text('删除历史记录？'),
+          content: Text('将删除选中的 ${targets.length} 条记录及其缩略图、答案，删除后无法恢复。'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              style: FilledButton.styleFrom(
+                backgroundColor: scheme.error,
+                foregroundColor: scheme.onError,
+                minimumSize: const Size(0, 44),
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+              ),
+              child: const Text('删除'),
+            ),
+          ],
+        );
+      },
+    );
+    if (confirmed != true || !mounted) return;
+    await store.deleteSessions(targets);
+    if (!mounted) return;
+    setState(() {
+      _managing = false;
+      _selectedIds.clear();
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('已删除 ${targets.length} 条记录')),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    return Scaffold(
-      body: SafeArea(
-        child: ListenableBuilder(
-          listenable: Listenable.merge([store, channels]),
-          builder: (context, _) {
-            final sessions = store.sessions;
-            final active = channels.activeChannel;
-            return Column(
-              children: [
-                Expanded(
-                  child: ListView(
-                    padding: const EdgeInsets.fromLTRB(20, 10, 20, 12),
-                    children: [
-                      _Header(
-                        onAbout: () => _openAbout(context),
-                        onLogs: apiLog == null ? null : () => _openLogs(context),
-                        onSettings:
-                            settings == null ? null : () => _openSettings(context),
-                      ),
-                      const SizedBox(height: 14),
-                      _ChannelPill(
-                        channel: active,
-                        onTap: () => _openModels(context),
-                      ),
-                      const SizedBox(height: 22),
-                      if (sessions.isEmpty)
-                        const _EmptyState()
-                      else ...[
-                        Row(
-                          children: [
-                            Text(
-                              '历史任务',
-                              style: theme.textTheme.titleMedium?.copyWith(
-                                fontWeight: FontWeight.w700,
+    return PopScope(
+      canPop: !_managing,
+      onPopInvokedWithResult: (didPop, result) {
+        if (!didPop && _managing) _exitManaging();
+      },
+      child: Scaffold(
+        body: SafeArea(
+          child: ListenableBuilder(
+            listenable: Listenable.merge([store, channels]),
+            builder: (context, _) {
+              final sessions = store.sessions;
+              final active = channels.activeChannel;
+              final managing = _managing && sessions.isNotEmpty;
+              final selectedCount = managing
+                  ? sessions
+                      .where((session) => _selectedIds.contains(session.id))
+                      .length
+                  : 0;
+              final allSelected = sessions.isNotEmpty &&
+                  sessions.every((session) => _selectedIds.contains(session.id));
+              return Column(
+                children: [
+                  Expanded(
+                    child: ListView(
+                      padding: const EdgeInsets.fromLTRB(20, 10, 20, 12),
+                      children: [
+                        _Header(
+                          onAbout: () => _openAbout(context),
+                          onLogs: apiLog == null ? null : () => _openLogs(context),
+                          onSettings:
+                              settings == null ? null : () => _openSettings(context),
+                        ),
+                        const SizedBox(height: 14),
+                        _ChannelPill(
+                          channel: active,
+                          onTap: () => _openModels(context),
+                        ),
+                        const SizedBox(height: 22),
+                        if (sessions.isEmpty)
+                          const _EmptyState()
+                        else ...[
+                          Row(
+                            children: [
+                              Text(
+                                managing ? '已选 $selectedCount 项' : '历史任务',
+                                style: theme.textTheme.titleMedium?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                ),
                               ),
-                            ),
-                            const Spacer(),
-                            Text(
-                              '${sessions.length} 条',
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: scheme.onSurfaceVariant,
-                              ),
+                              const Spacer(),
+                              if (managing) ...[
+                                TextButton(
+                                  onPressed: () => _toggleSelectAll(sessions),
+                                  style: TextButton.styleFrom(
+                                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                                    minimumSize: const Size(0, 36),
+                                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                  ),
+                                  child: Text(allSelected ? '取消全选' : '全选'),
+                                ),
+                                TextButton(
+                                  onPressed: _exitManaging,
+                                  style: TextButton.styleFrom(
+                                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                                    minimumSize: const Size(0, 36),
+                                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                  ),
+                                  child: const Text('完成'),
+                                ),
+                              ] else ...[
+                                Text(
+                                  '${sessions.length} 条',
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: scheme.onSurfaceVariant,
+                                  ),
+                                ),
+                                const SizedBox(width: 4),
+                                TextButton(
+                                  onPressed: () => _enterManaging(),
+                                  style: TextButton.styleFrom(
+                                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                                    minimumSize: const Size(0, 36),
+                                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                  ),
+                                  child: const Text('管理'),
+                                ),
+                              ],
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          for (var i = 0; i < sessions.length; i++) ...[
+                            if (i > 0) const SizedBox(height: 12),
+                            _SessionCard(
+                              store: store,
+                              session: sessions[i],
+                              selecting: managing,
+                              selected: managing &&
+                                  _selectedIds.contains(sessions[i].id),
+                              onTap: managing
+                                  ? () => _toggleSelected(sessions[i])
+                                  : () => _openSession(context, sessions[i]),
+                              onLongPress: managing
+                                  ? null
+                                  : () => _enterManaging(sessions[i]),
                             ),
                           ],
-                        ),
-                        const SizedBox(height: 10),
-                        for (var i = 0; i < sessions.length; i++) ...[
-                          if (i > 0) const SizedBox(height: 12),
-                          _SessionCard(
-                            store: store,
-                            session: sessions[i],
-                            onTap: () => _openSession(context, sessions[i]),
-                          ),
                         ],
                       ],
-                    ],
+                    ),
                   ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 6, 20, 14),
-                  child: FilledButton.icon(
-                    onPressed: () => _startNewTask(context),
-                    icon: const Icon(Icons.photo_camera_rounded),
-                    label: const Text('新建任务'),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 6, 20, 14),
+                    child: managing
+                        ? FilledButton.icon(
+                            onPressed: selectedCount == 0
+                                ? null
+                                : () => _confirmDelete(sessions),
+                            icon: const Icon(Icons.delete_outline_rounded),
+                            label: Text(
+                              selectedCount == 0
+                                  ? '请选择要删除的记录'
+                                  : '删除所选（$selectedCount）',
+                            ),
+                            style: FilledButton.styleFrom(
+                              backgroundColor: scheme.error,
+                              foregroundColor: scheme.onError,
+                              disabledBackgroundColor: scheme.surfaceContainerHighest,
+                              disabledForegroundColor: scheme.onSurfaceVariant,
+                            ),
+                          )
+                        : FilledButton.icon(
+                            onPressed: () => _startNewTask(context),
+                            icon: const Icon(Icons.photo_camera_rounded),
+                            label: const Text('新建任务'),
+                          ),
                   ),
-                ),
-              ],
-            );
-          },
+                ],
+              );
+            },
+          ),
         ),
       ),
     );
@@ -360,11 +524,17 @@ class _SessionCard extends StatelessWidget {
     required this.store,
     required this.session,
     required this.onTap,
+    this.onLongPress,
+    this.selecting = false,
+    this.selected = false,
   });
 
   final SessionStore store;
   final Session session;
   final VoidCallback onTap;
+  final VoidCallback? onLongPress;
+  final bool selecting;
+  final bool selected;
 
   @override
   Widget build(BuildContext context) {
@@ -376,9 +546,24 @@ class _SessionCard extends StatelessWidget {
     return AppCard(
       padding: const EdgeInsets.all(18),
       onTap: onTap,
+      onLongPress: onLongPress,
+      color: selected ? scheme.primaryContainer.withValues(alpha: 0.4) : null,
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          if (selecting) ...[
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Icon(
+                selected
+                    ? Icons.check_circle_rounded
+                    : Icons.radio_button_unchecked_rounded,
+                size: 24,
+                color: selected ? scheme.primary : scheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(width: 12),
+          ],
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,

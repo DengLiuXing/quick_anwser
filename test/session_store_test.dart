@@ -56,6 +56,40 @@ void main() {
     expect(shot.error, kInterruptedMessage);
   });
 
+  test('deletes selected sessions and ignores late completions', () async {
+    final store = await openStore();
+    final keep = store.beginSession(PromptChoice.solve);
+    await store.addShot(keep, thumbnail: Uint8List.fromList([1]));
+    final removeA = store.beginSession(PromptChoice.ocr);
+    final shotA = await store.addShot(removeA, thumbnail: Uint8List.fromList([2]));
+    final removeB = store.beginSession(PromptChoice.translate);
+    final shotB = await store.addShot(removeB, thumbnail: Uint8List.fromList([3]));
+
+    final dirA = Directory('${temp.path}/sessions/${removeA.id}');
+    final dirB = Directory('${temp.path}/sessions/${removeB.id}');
+    final keepDir = Directory('${temp.path}/sessions/${keep.id}');
+    expect(dirA.existsSync(), isTrue);
+    expect(dirB.existsSync(), isTrue);
+
+    await store.deleteSessions([removeA, removeB]);
+    expect(store.sessions.map((session) => session.id), [keep.id]);
+    expect(dirA.existsSync(), isFalse);
+    expect(dirB.existsSync(), isFalse);
+    expect(keepDir.existsSync(), isTrue);
+
+    await store.completeShot(removeA, shotA, '迟到的答案');
+    await store.failShot(removeB, shotB, '迟到的失败');
+    await expectLater(
+      store.addShot(removeA, thumbnail: Uint8List.fromList([4])),
+      throwsStateError,
+    );
+    expect(dirA.existsSync(), isFalse);
+    expect(dirB.existsSync(), isFalse);
+
+    final reloaded = await openStore();
+    expect(reloaded.sessions.map((session) => session.id), [keep.id]);
+  });
+
   test('removes empty sessions and keeps history sorted when a removed session gets a shot', () async {
     final store = await openStore();
     final first = store.beginSession(PromptChoice.solve);
