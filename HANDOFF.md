@@ -174,8 +174,8 @@ adb install -r build\app\outputs\flutter-apk\app-debug.apk
 
 仓库内 `android/app/debug.keystore` 是团队共享的调试签名，已被 `android/app/build.gradle.kts` 的 `signingConfigs.debug` 引用；`release` 构建也复用该配置。**所有开发者必须使用这份签名，不要改用自己的 `~/.android/debug.keystore`。**
 
-- 签名信息：JKS，别名 `androiddebugkey`，store/key 密码均为 `android`，DN 为 `CN=Android Debug, O=Android, C=US`。
-- 证书 SHA-256：`E6:7D:26:95:D6:5D:C8:6C:7B:0B:60:6A:9A:29:7D:23:48:F7:C1:43:EF:24:26:6D:63:6D:23:53:EF:09:56:97`。
+- 签名信息：PKCS12，别名 `androiddebugkey`，store/key 密码均为 `android`，DN 为 `CN=Android Debug, O=Android, C=US`。
+- 证书 SHA-256：`1B:D1:B5:66:97:90:C6:04:B2:52:E5:C2:BD:87:30:4E:46:5E:DF:6F:81:69:33:97:83:6B:5B:18:26:91:C6:B6`。
 - `android/.gitignore` 只对 `app/debug.keystore` 放行；其他 `*.keystore`、`*.jks` 仍被忽略，生产 keystore 不要提交。
 - 不要删除/替换该文件，也不要在 `build.gradle.kts` 中修改 `storeFile`、`keyAlias` 或密码。否则同一台设备安装不同开发者的包时会报签名冲突（“应用未安装”）。
 - 校验构建产物签名是否与仓库 keystore 一致：
@@ -185,7 +185,7 @@ keytool -list -v -keystore android\app\debug.keystore -storepass android
 & "$env:ANDROID_HOME\build-tools\36.0.0\apksigner.bat" verify --print-certs build\app\outputs\flutter-apk\app-release.apk
 ```
 
-`apksigner` 输出的 `Signer #1 certificate SHA-256 digest` 应为 `e67d2695d65dc86c7b0b606a9a297d2348f7c143ef24266d636d2353ef095697`（不带冒号的小写形式）。若指纹不一致，先用 `git status` / `git diff` 检查 `android/app/build.gradle.kts` 和 keystore 是否被本地改动。
+`apksigner` 输出的 `Signer #1 certificate SHA-256 digest` 应为 `1bd1b5669790c604b252e5c2bd87304e465edf6f81693397836b5b182691c6b6`（不带冒号的小写形式）。若指纹不一致，先用 `git status` / `git diff` 检查 `android/app/build.gradle.kts` 和 keystore 是否被本地改动。
 
 ## 5. 模型接入与接口约定
 
