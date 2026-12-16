@@ -1,8 +1,8 @@
 # 拍立答（InstaAnswer）交接文档
 
-- 文档日期：2026-12-15
+- 文档日期：2026-12-16
 - 项目位置：`C:\Users\Acer\daily\coding\andorid\quick-anwser`
-- 当前阶段：第一阶段 MVP 完成，可用于内部测试；尚未完成真机相机实测和真实 API Key 联调
+- 当前阶段：第一阶段 MVP 完成，当前版本 1.3.0，可用于内部测试；已在真机安装并验收 UI，真机相机实测和真实 API Key 联调仍未完成
 - 相关文档：[PLAN.md](PLAN.md)（第一阶段实施计划与设计记录）
 
 ## 1. 项目是什么
@@ -15,10 +15,11 @@
 
 - OpenAI 兼容的 `/chat/completions` 接口，图片以 Base64 Data URL 随消息发送。
 - 默认预置 DeepSeek 渠道（`https://api.deepseek.com`，模型 `deepseek-flash`）。
-- 支持多渠道配置、自定义 Base URL/模型、当前渠道切换；每个渠道保存一份 API Key。
-- 一次任务内提示词固定；可选“通用”内置提示词或“自设”提示词。
+- 支持多渠道配置、自定义 Base URL/模型、当前渠道切换、可选 reasoning effort；每个渠道保存一份 API Key。
+- 一次任务内提示词固定；从「设置 → 任务提示词」管理的任务列表中横向卡片选择（默认预置 翻译 / 识别文字 / 解答题目，新建任务默认预选「识别文字」）。
 - 照片按张独立请求，全局最多 4 个并发；后拍的答案可以先返回。
-- 原图不上传后保留：压缩后只上传内存数据，本地历史只保存缩略图和答案/错误信息。
+- 请求走 SSE 流式返回，答案增量显示。
+- 原图不保留：压缩后只上传内存数据，本地历史只保存缩略图和答案/错误信息。
 
 当前交付平台为 Android。
 
@@ -26,37 +27,45 @@
 
 | 项目 | 状态 | 说明 |
 | --- | --- | --- |
-| 第一阶段功能代码 | 已完成 | 首页、新建任务、相机、拍摄记录抽屉、历史回顾、模型配置、关于页 |
+| 第一阶段功能代码 | 已完成 | 首页、新建任务、相机、拍摄记录抽屉、历史回顾、模型配置、任务提示词、设置、请求日志、关于页 |
 | `flutter analyze` | 通过 | 无 analyzer 问题 |
 | `flutter test` | 通过 | 40 个测试全部通过 |
 | Debug APK 构建 | 通过 | 产物见下方 |
-| 真机安装与相机实测 | 未进行 | 需在 Android 真机走验收清单 |
+| 真机安装与 UI 验收 | 已进行 | 1.3.0 真机安装成功，首页/新建任务/设置/模型配置页面截图验收通过 |
+| 真机相机实测 | 未进行 | 相机权限、预览旋转、连续拍摄性能仍需真机走验收清单 |
 | 真实 API Key 联调 | 未进行 | 需要至少一个可用的多模态模型 Key |
 | Release 签名与 Release 包 | 已构建（共享调试签名） | release 复用仓库内 `android/app/debug.keystore`，仅用于内部/测试分发；正式上架仍需生产签名 |
 | iOS/其他平台 | 未适配/未验证 | 仅按 Android 交付 |
 
-当前 Debug APK：
+当前 Debug APK（debug 包体积大主要是 Dart 内核文件 `kernel_blob.bin` 等调试产物，不代表发布包大小）：
 
 - 路径：`C:\Users\Acer\daily\coding\andorid\quick-anwser\build\app\outputs\flutter-apk\app-debug.apk`
-- 大小：177,155,308 字节，约 169 MB
-- 生成时间：2026-12-14 22:00:48
+- 大小：229,426,900 字节，约 229 MB（十进制）
+- 生成时间：2026-12-15 23:42
 - 该包仅供内部测试，不应作为正式发布包对外下发
+
+当前 Release APK（fat APK，含 arm64-v8a / armeabi-v7a / x86_64 三套 ABI）：
+
+- 路径：`C:\Users\Acer\daily\coding\andorid\quick-anwser\build\app\outputs\flutter-apk\app-release.apk`
+- 大小：77,779,683 字节，约 74.2 MiB / 77.8 MB（十进制）
+- 生成时间：2026-12-16 19:13
+- 体积构成：约 72 MB（95%）是 `lib/` 下三套 ABI 的 `libapp.so`（Dart AOT 代码，13–15 MB/ABI）和 `libflutter.so`（8–12 MB/ABI）；`classes.dex` 约 0.95 MB，资源与字体约 0.8 MB。业务代码和依赖包占比极小。
+- 目前保持三 ABI 合一的 fat APK 发布；安装到手机后系统只解压单个 ABI 的原生库，实际占用约 25–28 MB，无需拆分 ABI。
 
 ## 3. 已实现功能
 
 ### 3.1 首页
 
 - 应用名“拍立答”，顶部为标题和当前渠道胶囊。
-- 右上角菜单：模型配置、应用关于。
-- 历史任务列表卡片：时间、提示词类型、提示词摘要、最多 3 张缩略图、张数和状态。
+- 右上角菜单：请求日志、设置、应用关于。
+- 历史任务列表卡片：时间、任务提示词名称、提示词摘要、最多 3 张缩略图、张数和状态；支持多选批量删除。
 - 底部主按钮“新建任务”。
 - 无历史记录时展示引导空状态。
 
 ### 3.2 新建任务
 
-- 底部弹层选择提示词来源：
-  - 通用：使用内置 `kGenericPrompt`，预览并自动使用。
-  - 自设：输入自定义提示词；为空时不能开始。
+- 底部弹层以横向卡片选择任务提示词（默认预置 翻译 / 识别文字 / 解答题目，新建任务默认预选“识别文字”）；卡片下方为可滚动的提示词全文预览，提示词为空的任务不能开始。
+- 任务提示词在「设置 → 任务提示词」中管理，支持新增、编辑、删除与恢复默认。
 - 开始拍摄后进入相机；该任务内提示词固定，相机页不能修改。
 - 未拍任何照片就返回首页，不会留下空任务。
 
@@ -71,18 +80,17 @@
 
 ### 3.4 拍摄记录抽屉
 
-- 从屏幕顶部拉下，手风琴式覆盖上部，不遮挡底部快门和提示区。
-- 顶部有拖动条、“上滑收起”提示和页码指示。
+- 从屏幕顶部拉下，整屏高度覆盖在相机预览和快门之上；抽屉展开时底部有“继续拍照”按钮，点击收起回到取景。
 - 内容为横向 PageView，顺序为**从左到右由旧到新**（对应时间顺序）。包含：
   - 缩略图、拍摄时间、状态胶囊；
   - 识别中：加载动画和等待文案；
   - 已完成：可选中答案、复制按钮；
   - 失败：错误信息和失败状态。
-- 抽屉打开时，快门仍可拍摄；按下快门后抽屉立即收起。
+- 抽屉展开时底部提供“继续拍照”按钮，点击收起抽屉回到取景。
 - 抽屉收起期间，新照片的答案/失败到达时，会自动展开并定位到对应卡片。
 - 抽屉已经展开时，答案更新只更新对应卡片，不强制切换用户正在看的页。
 - 手动上滑/点收起可关闭抽屉。
-- 收起后在顶部保留一个胶囊，可重新打开记录。
+- 收起后底部保留“拍摄记录”栏和 `已答/总数` 进度胶囊，可点击重新打开记录。
 
 ### 3.5 历史任务回顾
 
@@ -94,7 +102,7 @@
 
 - 渠道列表显示当前使用渠道、名称、模型和 Base URL。
 - 支持新增自定义渠道、编辑已有渠道、切换当前渠道、删除渠道（至少保留一个）。
-- 编辑页字段：名称、Base URL、模型、API Key。
+- 编辑页字段：名称、Base URL、模型、API Key、推理强度（reasoning effort，可选）。
 - 已有渠道编辑时 API Key 留空表示保持原 Key；也可勾选清除已保存 Key。
 - 支持无 API Key 的本地 OpenAI 兼容端点。
 - 默认渠道：
@@ -108,7 +116,13 @@
 
   默认不带 API Key，首次使用需要进入“模型配置”填写。
 
-### 3.7 关于页
+### 3.7 任务提示词与设置
+
+- 「设置 → 任务提示词」：列出任务提示词，支持新增、编辑、删除，恢复默认会覆盖当前配置为 翻译 / 识别文字 / 解答题目。
+- 设置页有“拍照后自动展开结果抽屉”开关（默认开启）。
+- 首页菜单“请求日志”可查看近期 API 请求记录（耗时、推理字符数等）。
+
+### 3.8 关于页
 
 - 应用介绍、模型/数据说明、隐私相关说明。
 - 可打开 Flutter 许可证页面。
@@ -127,7 +141,7 @@
 - JDK 21 足够构建和运行：`C:\Users\Acer\.jdks\jdk-21`（Microsoft OpenJDK 21.0.13.1 LTS）
 - 构建机是 Windows，下文命令以 PowerShell 为例。
 
-说明：Android Studio 自带 JBR 实际是 JDK 25；当前 Debug APK 是用 JBR 构建的。JDK 21 已被 `flutter doctor` 识别为有效 Android 工具链，但尚未用 JDK 21 重新执行完整 APK 构建。
+说明：当前 Debug / Release APK 均已用 JDK 21（上方 `JAVA_HOME`）构建；Android Studio 自带 JBR 是 JDK 25，不需要使用。
 
 ### 4.2 JAVA_HOME 注意事项
 
@@ -198,7 +212,8 @@ keytool -list -v -keystore android\app\debug.keystore -storepass android
 ```json
 {
   "model": "deepseek-flash",
-  "stream": false,
+  "stream": true,
+  "reasoning_effort": "high",
   "messages": [
     {
       "role": "user",
@@ -218,9 +233,9 @@ keytool -list -v -keystore android\app\debug.keystore -storepass android
 ```
 
 - 只有当渠道配置了非空 API Key 时才发送 `Authorization: Bearer <key>`。
-- 响应从 `choices[0].message.content` 读取；兼容 content 为字符串或分段数组两种形态。
+- 响应为 SSE 流式，逐步解析 `choices[0].delta.content` 增量拼接；同时兼容非流式响应 `choices[0].message.content` 及 content 为字符串或分段数组两种形态。
 - 请求超时 120 秒。
-- 当前接口只覆盖 OpenAI 兼容的 `/chat/completions` 文本+图片消息，不含流式输出、函数调用或其他专有端点。
+- 当前接口只覆盖 OpenAI 兼容的 `/chat/completions` 文本+图片消息，不含函数调用或其他专有端点。
 
 ### 5.2 错误处理
 
@@ -266,7 +281,7 @@ sessions/
 {
   "id": "1734180000000000-0",
   "createdAt": "2026-12-14T21:50:00.000",
-  "promptKind": "generic",
+  "promptName": "解答题目",
   "prompt": "……提示词全文……",
   "shots": [
     {
@@ -286,14 +301,17 @@ sessions/
 - 任务启动时如果发现有 `pending` 照片，会转为 `error`，错误文案为“应用已关闭，识别中断”。
 - 空任务目录会被清理；任务列表按 `createdAt` 倒序加载。
 - 保存采用“写临时文件→删除旧文件→改名”的方式，并按任务串行写入。
-- 会话 JSON 目前没有 schema version 字段，后续若改结构需要自行兼容旧数据或增加迁移。
+- 会话 JSON 目前没有 schema version 字段，后续若改结构需要自行兼容旧数据或增加迁移；旧版本 `promptKind` 字段在读取时会兼容映射为 `promptName`。
 
 ## 7. 源码地图
 
 ```text
 lib/
   main.dart                 应用初始化、竖屏锁定、主题、MaterialApp
-  models.dart               数据模型、通用提示词、渠道/会话/照片 JSON、URL 拼接
+  models.dart               数据模型、渠道/会话/照片 JSON、URL 拼接
+  prompt_tasks.dart         任务提示词（内置默认、增删改、JSON 存取）
+  settings.dart             设置项存储（自动展开抽屉、任务提示词）
+  api_log.dart              API 请求日志
   format.dart               时间格式化
   channels.dart             渠道持久化、默认渠道、当前渠道、API Key 读写
   vision_api.dart           OpenAI 兼容请求构建、HTTP 调用、响应解析、错误转换
@@ -309,12 +327,17 @@ lib/
     session_detail_page.dart 任务回顾和单张答案详情
     models_page.dart        模型渠道列表
     channel_edit_page.dart  渠道编辑/删除
+    settings_page.dart      设置
+    prompt_tasks_page.dart  任务提示词管理
+    prompt_task_edit_page.dart 任务提示词编辑
+    log_page.dart           请求日志
     about_page.dart         关于和许可证
 
 test/
   models_test.dart
   image_processor_test.dart
   session_store_test.dart
+  settings_test.dart
   vision_api_test.dart
   vision_service_test.dart
   widget_test.dart
@@ -328,7 +351,7 @@ android/
 ### 主要调用链
 
 1. 首页“新建任务” → `showNewSessionSheet` 返回 `PromptChoice` → `SessionStore.beginSession` → 打开 `CameraPage`。
-2. 快门 → `takePicture` → 读取临时文件并删除 → 按拍摄顺序 `compute(processCapturedImage)` → `SessionStore.addShot` 保存缩略图，状态 `pending` → `VisionService.enqueue`。
+2. 快门 → `takePicture` → 读取临时文件并删除 → 按拍摄顺序 `compute(processCaptureTask, ...)` → `SessionStore.addShot` 保存缩略图，状态 `pending` → `VisionService.enqueue`。
 3. `VisionService` 解析当前渠道快照，进入全局队列（最多 4 个并发）→ 调用 `VisionApi.ask` → 成功走 `SessionStore.completeShot`，失败走 `SessionStore.failShot`。
 4. `SessionStore` 是 `ChangeNotifier`；首页、相机记录抽屉、历史详情页据此实时刷新。
 5. 相机页返回首页时，如果该任务还为空白会被清理；尚未完成的网络请求不会取消，继续写入历史和通知界面。
@@ -340,6 +363,7 @@ android/
 - 主题固定使用种子色 `#007AFF`，不启用动态取色；亮色/暗色分别构建，卡片默认不使用阴影。
 - 每个渠道只配置一个多模态模型，不拆分视觉/语言模型；这是有意保持第一阶段简单，未来有需要再增加两阶段配置。
 - 每张照片入队时取当时当前渠道的快照，之后切换渠道不影响已经入队的请求。
+- 请求使用 SSE 流式返回，`VisionService` 通过 `onDelta` 将增量答案写回对应照片。
 
 ## 8. 验证记录
 
@@ -352,13 +376,15 @@ android/
   - 会话创建、保存、重载、pending 转中断错误、空任务清理、排序竞态；
   - OpenAI 兼容请求构造与响应/错误解析；
   - 队列并发上限与乱序完成回写；
+  - 设置项与任务提示词存取；
   - 首页空状态/新建任务弹层/历史展示等基础 Widget 测试。
 - `flutter build apk --debug`：成功，生成上述 Debug APK。
+- `flutter build apk --release`：成功，生成上述 Release APK（共享调试签名）。
 - `flutter doctor -v`（手动设置 `JAVA_HOME` 为 JDK 21 后）：Android toolchain 通过，识别到 Android SDK 37.0.0 和 JDK 21。
+- 真机 UI 验收：1.3.0 已安装到真机，首页、新建任务弹层横向卡片与提示词预览滚动、设置、模型配置页面验收通过。
 
 未进行的验证：
 
-- 未在真实 Android 设备上安装、启动过该 APK。
 - 未验证真机相机权限、预览旋转、前后台切换、连续拍摄性能。
 - 未使用真实 API Key 调用 DeepSeek 或其他模型，也没有验证真实图片识别的准确性和耗时。
 - 未使用生产签名构建 Release APK；当前 Release 仅使用共享调试签名。
@@ -372,10 +398,10 @@ android/
 - [ ] 用错误 Key 拍一张，确认显示单张失败且不影响继续拍摄；改回正确 Key 后恢复成功。
 - [ ] 新增一个自定义渠道，验证 URL 末尾斜杠/完整 `/chat/completions` 两种情况拼接正确；切换当前渠道后拍摄使用新渠道。
 - [ ] 删除渠道至少保留一个；编辑已有渠道不填 Key 时原 Key 仍可用。
-- [ ] 新建“通用”任务，连续拍 3 张以上：快门不阻塞，卡片分别进入识别中，答案可乱序返回。
+- [ ] 新建任务（选任一任务提示词），连续拍 3 张以上：快门不阻塞，卡片分别进入识别中，答案可乱序返回。
 - [ ] 快门按下时抽屉收起；新结果到达时抽屉自动展开到该卡片；抽屉已打开时不被强制切页。
 - [ ] 左右滑动记录卡片，页码指示正确；上滑/拖动可收起抽屉。
-- [ ] 新建“自设”任务：空提示词不能开始；拍摄过程中提示词保持锁定。
+- [ ] 在“设置 → 任务提示词”新增/编辑一个任务提示词，确认新建任务列表同步出现；拍摄过程中提示词保持锁定。
 - [ ] 拍摄后、答案未返回时返回首页：历史卡片仍在，稍后补齐答案；再进入任务详情可以看到。
 - [ ] 识别中强制关闭 App：重新打开后该照片显示“应用已关闭，识别中断”，不显示一直转圈。
 - [ ] 拒绝相机权限以及恢复权限后的错误提示/重试流程。
@@ -386,7 +412,7 @@ android/
 
 ## 10. 已知限制与风险
 
-1. **未真机/真实 Key 实测**：目前只能确认代码分析、单元/Widget 测试和 Debug 编译通过，真实相机与端到端模型效果还需验收。
+1. **真机/真实 Key 侧重未实测**：已完成真机安装与 UI 验收，但真实相机、连续拍摄及端到端模型效果还需验收。
 2. **Release 仍使用共享调试签名**：`android/app/build.gradle.kts` 的 release 复用仓库内 `android/app/debug.keystore`，用于保证开发者之间 APK 可相互覆盖安装；正式上架前必须改为生产 keystore 并重新生成/验证 Release APK。
 3. **默认应用图标仍是 Flutter 模板图标**：应用名已是“拍立答”，但 `android/app/src/main/res/mipmap-*` 还没有替换为正式图标。
 4. **README 与 pubspec 描述已更新**：已从 Flutter 模板文案改为“拍立答 / InstaAnswer”项目说明；后续功能变化需同步维护。
@@ -394,7 +420,7 @@ android/
 6. **功能边界**：暂不支持失败照片单独重试、编辑历史任务提示词、图库选图、镜头切换/闪光灯、Token 用量统计、费用控制。
 7. **提示词固定**：这是当前产品规则，不是缺陷；如果后续业务希望调整，需要同时改相机页和新会话逻辑。
 8. **只有单个多模态模型通道配置**：没有“识图模型+聊天模型”两阶段配置；某些模型如果只支持文本或对图片输入有特殊限制，需要用户自行选择支持视觉输入的模型。
-9. **兼容性范围有限**：仅实现 OpenAI 风格 `/chat/completions` 的常见文本+图片消息结构，不保证各家兼容服务的扩展字段、流式协议、特殊 content 格式都能工作。
+9. **兼容性范围有限**：仅实现 OpenAI 风格 `/chat/completions` 的常见文本+图片消息结构和 SSE 流式协议，不保证各家兼容服务的扩展字段、特殊 content 格式都能工作。
 10. **明文流量全局放开**：见 5.5；正式分发前按安全要求收紧。
 11. **无数据 schema version**：后续修改 `session.json` 需要自行保证兼容。
 12. **测试覆盖不均**：`camera_page.dart` 涉及相机插件与抽屉动画，目前没有自动化 Widget 测试覆盖，主要依赖真机手工验收。
