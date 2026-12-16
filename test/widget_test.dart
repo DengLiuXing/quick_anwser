@@ -128,25 +128,19 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('开始拍摄'), findsOneWidget);
     expect(find.text('识别文字'), findsOneWidget);
-    expect(find.text('翻译'), findsNothing);
-    expect(find.text('解答题目'), findsNothing);
+    expect(find.text('翻译'), findsOneWidget);
+    expect(find.text('解答题目'), findsOneWidget);
+    expect(find.text('识别文字并翻译成中文'), findsOneWidget);
+    expect(find.text('按原样提取图片中的文字'), findsNWidgets(2));
+    expect(find.text('给出答案和关键步骤'), findsOneWidget);
     expect(find.text('自定义'), findsNothing);
 
-    await tester.ensureVisible(find.text('识别文字'));
-    await tester.tap(find.text('识别文字'));
-    await tester.pumpAndSettle();
-    expect(find.byType(RadioListTile<String>), findsNWidgets(3));
-    expect(find.text('翻译'), findsOneWidget);
-    expect(find.text('识别文字'), findsNWidgets(2));
-    expect(find.text('解答题目'), findsOneWidget);
-
-    await tester.ensureVisible(find.text('解答题目'));
     await tester.tap(find.text('解答题目'));
     await tester.pumpAndSettle();
-    expect(find.byType(RadioListTile<String>), findsNothing);
-    expect(find.text('翻译'), findsNothing);
-    expect(find.text('识别文字'), findsNothing);
+    expect(find.text('翻译'), findsOneWidget);
+    expect(find.text('识别文字'), findsOneWidget);
     expect(find.text('解答题目'), findsOneWidget);
+    expect(find.text('给出答案和关键步骤'), findsNWidgets(2));
     final start = find.widgetWithText(FilledButton, '开始拍摄');
     await tester.ensureVisible(start);
     expect(tester.widget<FilledButton>(start).onPressed, isNotNull);
@@ -169,16 +163,15 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('识别文字'), findsOneWidget);
-    await tester.tap(find.text('识别文字'));
-    await tester.pumpAndSettle();
     expect(find.text('表格提取'), findsOneWidget);
     expect(find.text('解答题目'), findsNothing);
 
     await tester.ensureVisible(find.text('表格提取'));
     await tester.tap(find.text('表格提取'));
     await tester.pumpAndSettle();
-    expect(find.text('翻译'), findsNothing);
+    expect(find.text('翻译'), findsOneWidget);
     expect(find.text('表格提取'), findsOneWidget);
+    expect(find.text('提取为 Markdown 表格'), findsNWidgets(2));
     expect(find.text('请把图片中的表格提取为 Markdown 表格。'), findsOneWidget);
   });
 

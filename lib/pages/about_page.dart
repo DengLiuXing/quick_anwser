@@ -5,7 +5,7 @@ import '../theme.dart';
 import '../widgets.dart';
 
 class AboutPage extends StatelessWidget {
-  const AboutPage({super.key, this.version = '1.2.0'});
+  const AboutPage({super.key, this.version = '1.3.0'});
 
   final String version;
 
@@ -113,15 +113,7 @@ class _InfoRow extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Container(
-          width: 38,
-          height: 38,
-          decoration: BoxDecoration(
-            color: scheme.primary.withValues(alpha: 0.1),
-            borderRadius: BorderRadius.circular(kRadiusTab),
-          ),
-          child: Icon(icon, size: 20, color: scheme.primary),
-        ),
+        AppIconWell(icon: icon, size: 38, iconSize: 20),
         const SizedBox(width: 12),
         Expanded(
           child: Column(

@@ -38,15 +38,7 @@ class ModelsPage extends StatelessWidget {
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Container(
-                      width: 40,
-                      height: 40,
-                      decoration: BoxDecoration(
-                        color: scheme.primary.withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(kRadiusTab),
-                      ),
-                      child: Icon(Icons.auto_awesome_rounded, color: scheme.primary, size: 20),
-                    ),
+                    const AppIconWell(icon: Icons.auto_awesome_rounded),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Column(
@@ -71,18 +63,12 @@ class ModelsPage extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 20),
-              Row(
-                children: [
-                  Text(
-                    '渠道',
-                    style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
-                  ),
-                  const Spacer(),
-                  Text(
-                    '${list.length} 个',
-                    style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
-                  ),
-                ],
+              AppSectionHeader(
+                title: '渠道',
+                trailing: Text(
+                  '${list.length} 个',
+                  style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                ),
               ),
               const SizedBox(height: 10),
               for (var i = 0; i < list.length; i++) ...[
@@ -139,7 +125,7 @@ class _ChannelCard extends StatelessWidget {
               decoration: BoxDecoration(
                 color: active
                     ? scheme.primary
-                    : scheme.surfaceContainerHighest.withValues(alpha: 0.6),
+                    : scheme.surfaceContainerHighest,
                 borderRadius: BorderRadius.circular(kRadiusTab),
               ),
               child: Icon(
@@ -168,13 +154,13 @@ class _ChannelCard extends StatelessWidget {
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                           decoration: BoxDecoration(
-                            color: scheme.primary.withValues(alpha: 0.1),
+                            color: scheme.primaryContainer,
                             borderRadius: BorderRadius.circular(kRadiusBadge),
                           ),
                           child: Text(
                             '当前使用',
                             style: theme.textTheme.labelSmall?.copyWith(
-                              color: scheme.primary,
+                              color: scheme.onPrimaryContainer,
                               fontWeight: FontWeight.w700,
                             ),
                           ),

@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../models.dart';
 import '../prompt_tasks.dart';
 import '../theme.dart';
+import '../widgets.dart';
 
 Future<PromptChoice?> showNewSessionSheet(
   BuildContext context, {
@@ -26,7 +27,6 @@ class _NewSessionSheet extends StatefulWidget {
 }
 
 class _NewSessionSheetState extends State<_NewSessionSheet> {
-  final ExpansibleController _modeController = ExpansibleController();
   String? _selectedId;
 
   @override
@@ -58,18 +58,11 @@ class _NewSessionSheetState extends State<_NewSessionSheet> {
   }
 
   @override
-  void dispose() {
-    _modeController.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final selected = _selected;
     final tasks = widget.tasks;
-    final cardColor = scheme.surfaceContainerHighest.withValues(alpha: 0.45);
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
       child: SafeArea(
@@ -112,7 +105,7 @@ class _NewSessionSheetState extends State<_NewSessionSheet> {
                 Container(
                   padding: const EdgeInsets.all(18),
                   decoration: BoxDecoration(
-                    color: cardColor,
+                    color: scheme.surfaceContainerHighest,
                     borderRadius: BorderRadius.circular(kRadiusBlock),
                   ),
                   child: Text(
@@ -124,123 +117,67 @@ class _NewSessionSheetState extends State<_NewSessionSheet> {
                   ),
                 )
               else
-                ExpansionTile(
-                  controller: _modeController,
-                  shape: RoundedRectangleBorder(
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: scheme.surfaceContainerHighest.withValues(alpha: 0.45),
                     borderRadius: BorderRadius.circular(kRadiusBlock),
                   ),
-                  collapsedShape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(kRadiusBlock),
-                  ),
-                  clipBehavior: Clip.antiAlias,
-                  backgroundColor: cardColor,
-                  collapsedBackgroundColor: cardColor,
-                  textColor: scheme.onSurface,
-                  collapsedTextColor: scheme.onSurface,
-                  iconColor: scheme.onSurfaceVariant,
-                  collapsedIconColor: scheme.onSurfaceVariant,
-                  tilePadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
-                  childrenPadding: const EdgeInsets.only(bottom: 6),
-                  expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
-                  leading: Container(
-                    width: 40,
-                    height: 40,
-                    decoration: BoxDecoration(
-                      color: scheme.primaryContainer,
-                      shape: BoxShape.circle,
-                    ),
-                    child: Icon(
-                      selected?.icon ?? Icons.auto_awesome_rounded,
-                      size: 22,
-                      color: scheme.onPrimaryContainer,
-                    ),
-                  ),
-                  title: Text(
-                    selected?.name ?? '选择任务',
-                    style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
-                  ),
-                  subtitle: selected != null && selected.description.trim().isNotEmpty
-                      ? Text(
-                          selected.description,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: scheme.onSurfaceVariant,
-                            height: 1.35,
-                          ),
-                        )
-                      : null,
-                  children: [
-                    Divider(
-                      height: 1,
-                      thickness: 1,
-                      indent: 16,
-                      endIndent: 16,
-                      color: scheme.outlineVariant.withValues(alpha: 0.6),
-                    ),
-                    const SizedBox(height: 6),
-                    RadioGroup<String>(
-                      groupValue: _selectedId,
-                      onChanged: (value) {
-                        if (value == null) return;
-                        setState(() => _selectedId = value);
-                        _modeController.collapse();
-                      },
-                      child: Column(
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: IntrinsicHeight(
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          for (final task in tasks)
-                            RadioListTile<String>(
-                              value: task.id,
-                              secondary: Icon(
-                                task.icon,
-                                size: 22,
-                                color: _selectedId == task.id
-                                    ? scheme.primary
-                                    : scheme.onSurfaceVariant,
-                              ),
-                              controlAffinity: ListTileControlAffinity.trailing,
-                              activeColor: scheme.primary,
-                              selected: _selectedId == task.id,
-                              contentPadding: const EdgeInsets.symmetric(horizontal: 16),
-                              title: Text(
-                                task.name,
-                                style: theme.textTheme.titleSmall?.copyWith(
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                              subtitle: task.description.trim().isEmpty
-                                  ? null
-                                  : Text(
-                                      task.description,
-                                      style: theme.textTheme.bodySmall?.copyWith(
-                                        color: scheme.onSurfaceVariant,
-                                        height: 1.35,
-                                      ),
-                                    ),
+                          for (var i = 0; i < tasks.length; i++) ...[
+                            if (i > 0) const SizedBox(width: 8),
+                            _TaskOption(
+                              task: tasks[i],
+                              selected: tasks[i].id == _selectedId,
+                              onTap: () =>
+                                  setState(() => _selectedId = tasks[i].id),
                             ),
+                          ],
                         ],
                       ),
                     ),
-                  ],
+                  ),
                 ),
               if (selected != null) ...[
                 const SizedBox(height: 20),
                 const _SectionLabel('提示词预览'),
-                const SizedBox(height: 12),
                 ConstrainedBox(
                   constraints: const BoxConstraints(maxHeight: 190),
                   child: Container(
                     decoration: BoxDecoration(
-                      color: cardColor,
+                      color: scheme.surfaceContainerHighest,
                       borderRadius: BorderRadius.circular(kRadiusBlock),
                     ),
                     clipBehavior: Clip.antiAlias,
                     child: SingleChildScrollView(
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 18),
-                      child: Text(
-                        selected.prompt,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: scheme.onSurfaceVariant,
-                          height: 1.6,
-                        ),
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (selected.description.trim().isNotEmpty) ...[
+                            Text(
+                              selected.description.trim(),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                          ],
+                          Text(
+                            selected.prompt,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: scheme.onSurfaceVariant,
+                              height: 1.55,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
@@ -255,6 +192,94 @@ class _NewSessionSheetState extends State<_NewSessionSheet> {
                 label: const Text('开始拍摄'),
               ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TaskOption extends StatelessWidget {
+  const _TaskOption({
+    required this.task,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final PromptTask task;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final description = task.description.trim();
+    final foreground = selected ? scheme.onPrimaryContainer : scheme.onSurface;
+    return SizedBox(
+      width: 92,
+      child: Material(
+        color: selected ? scheme.primaryContainer : scheme.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(kRadiusTab),
+          side: BorderSide(
+            color: selected ? scheme.primary : scheme.outlineVariant,
+            width: selected ? 1.5 : 1,
+          ),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.all(10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    AppIconWell(
+                      icon: task.icon,
+                      size: 32,
+                      iconSize: 17,
+                      primary: selected,
+                    ),
+                    const Spacer(),
+                    if (selected)
+                      Icon(
+                        Icons.check_circle_rounded,
+                        size: 18,
+                        color: scheme.primary,
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  task.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelLarge?.copyWith(
+                    color: foreground,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                if (description.isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    description,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      fontSize: 11,
+                      height: 1.35,
+                      color: selected
+                          ? scheme.onPrimaryContainer.withValues(alpha: 0.8)
+                          : scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ],
+            ),
           ),
         ),
       ),

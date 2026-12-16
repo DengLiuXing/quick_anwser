@@ -493,14 +493,10 @@ class _EmptyState extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(20, 28, 20, 26),
       child: Column(
         children: [
-          Container(
-            width: 78,
-            height: 78,
-            decoration: BoxDecoration(
-              color: scheme.primary.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(kRadiusBlock),
-            ),
-            child: Icon(Icons.auto_awesome_rounded, size: 36, color: scheme.primary),
+          const AppIconWell(
+            icon: Icons.auto_awesome_rounded,
+            size: 78,
+            iconSize: 36,
           ),
           const SizedBox(height: 18),
           Text('还没有任务', style: theme.textTheme.titleLarge),
@@ -547,7 +543,7 @@ class _SessionCard extends StatelessWidget {
       padding: const EdgeInsets.all(18),
       onTap: onTap,
       onLongPress: onLongPress,
-      color: selected ? scheme.primaryContainer.withValues(alpha: 0.4) : null,
+      color: selected ? scheme.primaryContainer : null,
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

@@ -41,11 +41,11 @@ class AnswerMarkdown extends StatelessWidget {
             scrollBlockHorizontally: true,
             padding: const EdgeInsets.symmetric(vertical: 6),
           ),
-          blockQuote: BlockQuoteStyle(
-            barWidth: 3,
-            barColor: scheme.outlineVariant,
-            backgroundColor: scheme.surfaceContainerHighest.withValues(alpha: 0.4),
-          ),
+        blockQuote: BlockQuoteStyle(
+          barWidth: 3,
+          barColor: scheme.outlineVariant,
+          backgroundColor: scheme.surfaceContainerHighest,
+        ),
           codeBlock: CodeBlockStyle(
             backgroundColor: scheme.surface,
             borderColor: scheme.outlineVariant,
@@ -284,20 +284,83 @@ class PromptLabelChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final color = theme.colorScheme.primary;
+    final scheme = theme.colorScheme;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.1),
+        color: scheme.surfaceContainerHighest,
         borderRadius: BorderRadius.circular(kRadiusBadge),
       ),
       child: Text(
         label,
         style: theme.textTheme.labelSmall?.copyWith(
-          color: color,
+          color: scheme.onSurfaceVariant,
           fontWeight: FontWeight.w700,
         ),
       ),
+    );
+  }
+}
+
+/// 列表卡片左侧的图标底块，统一尺寸与配色。
+class AppIconWell extends StatelessWidget {
+  const AppIconWell({
+    super.key,
+    required this.icon,
+    this.size = 40,
+    this.iconSize = 20,
+    this.primary = true,
+  });
+
+  final IconData icon;
+  final double size;
+  final double iconSize;
+  final bool primary;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: primary ? scheme.primaryContainer : scheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(kRadiusTab),
+      ),
+      child: Icon(
+        icon,
+        color: primary ? scheme.onPrimaryContainer : scheme.onSurfaceVariant,
+        size: iconSize,
+      ),
+    );
+  }
+}
+
+/// 页面内分组标题，右侧可放数量等辅助文字。
+class AppSectionHeader extends StatelessWidget {
+  const AppSectionHeader({
+    super.key,
+    required this.title,
+    this.trailing,
+  });
+
+  final String title;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Row(
+      children: [
+        Text(
+          title,
+          style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+        ),
+        if (trailing != null) ...[
+          const Spacer(),
+          trailing!,
+        ],
+      ],
     );
   }
 }

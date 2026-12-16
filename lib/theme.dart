@@ -1,11 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
 const Color kSeedColor = Color(0xFF007AFF);
-const double kRadiusCard = 34;
-const double kRadiusBlock = 22;
-const double kRadiusTab = 16;
-const double kRadiusBadge = 14;
-const double kRadiusButton = 18;
+const double kRadiusCard = 24;
+const double kRadiusBlock = 16;
+const double kRadiusTab = 12;
+const double kRadiusBadge = 10;
+const double kRadiusButton = 16;
 
 ThemeData buildAppTheme(Brightness brightness) {
   final isDark = brightness == Brightness.dark;
@@ -55,7 +55,7 @@ ThemeData buildAppTheme(Brightness brightness) {
     ),
     inputDecorationTheme: InputDecorationThemeData(
       filled: true,
-      fillColor: scheme.surfaceContainerHighest.withValues(alpha: 0.55),
+      fillColor: scheme.surfaceContainerHighest,
       border: inputBorder,
       enabledBorder: inputBorder,
       focusedBorder: inputBorder.copyWith(

@@ -219,7 +219,7 @@ class _IconChoice extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return Material(
-      color: selected ? scheme.primary : scheme.surfaceContainerHighest.withValues(alpha: 0.6),
+      color: selected ? scheme.primary : scheme.surfaceContainerHighest,
       shape: const CircleBorder(),
       clipBehavior: Clip.antiAlias,
       child: InkWell(

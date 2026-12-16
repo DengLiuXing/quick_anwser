@@ -2,7 +2,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models.dart';
 import '../settings.dart';
-import '../theme.dart';
 import '../widgets.dart';
 import 'prompt_task_edit_page.dart';
 
@@ -67,17 +66,9 @@ class PromptTasksPage extends StatelessWidget {
               AppCard(
                 padding: const EdgeInsets.all(18),
                 child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Container(
-                      width: 40,
-                      height: 40,
-                      decoration: BoxDecoration(
-                        color: scheme.primary.withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(kRadiusTab),
-                      ),
-                      child: Icon(Icons.checklist_rounded, color: scheme.primary, size: 20),
-                    ),
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                    const AppIconWell(icon: Icons.checklist_rounded),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Column(
@@ -102,18 +93,12 @@ class PromptTasksPage extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 20),
-              Row(
-                children: [
-                  Text(
-                    '任务列表',
-                    style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
-                  ),
-                  const Spacer(),
-                  Text(
-                    '${tasks.length} 个',
-                    style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
-                  ),
-                ],
+              AppSectionHeader(
+                title: '任务列表',
+                trailing: Text(
+                  '${tasks.length} 个',
+                  style: theme.textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+                ),
               ),
               const SizedBox(height: 10),
               if (tasks.isEmpty)
@@ -178,15 +163,7 @@ class _TaskCard extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Container(
-              width: 44,
-              height: 44,
-              decoration: BoxDecoration(
-                color: scheme.primary.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(kRadiusTab),
-              ),
-              child: Icon(task.icon, color: scheme.primary, size: 22),
-            ),
+            AppIconWell(icon: task.icon, size: 44, iconSize: 22),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
