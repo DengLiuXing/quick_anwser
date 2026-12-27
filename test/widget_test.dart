@@ -7,6 +7,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:quick_answer/channels.dart';
 import 'package:quick_answer/main.dart';
 import 'package:quick_answer/models.dart';
+import 'package:quick_answer/pages/models_page.dart';
+import 'package:quick_answer/pages/settings_page.dart';
 import 'package:quick_answer/session_store.dart';
 import 'package:quick_answer/settings.dart';
 import 'package:quick_answer/vision_service.dart';
@@ -236,5 +238,29 @@ void main() {
       scrollable: find.byType(Scrollable).first,
     );
     expect(find.text('答案 42'), findsOneWidget);
+  });
+
+  testWidgets('fresh install shows empty channel info', (tester) async {
+    final settings = SettingsStore();
+    await settings.load();
+    await pumpApp(tester, settings: settings);
+    expect(find.text('未配置渠道'), findsOneWidget);
+    expect(find.textContaining('DeepSeek'), findsNothing);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SettingsPage(settings: settings, channels: channels),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('尚未配置渠道，点击添加'), findsOneWidget);
+
+    await tester.pumpWidget(
+      MaterialApp(home: ModelsPage(channels: channels)),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('0 个'), findsOneWidget);
+    expect(find.text('还没有模型渠道，点击下方按钮添加 OpenAI 兼容渠道。'), findsOneWidget);
+    expect(find.text('添加自定义渠道'), findsOneWidget);
   });
 }

@@ -40,7 +40,9 @@ class SettingsPage extends StatelessWidget {
                       leading: AppIconWell(icon: Icons.tune_rounded, size: 38, iconSize: 19),
                       title: const Text('模型配置'),
                       subtitle: Text(
-                        '当前渠道：${active.name} · ${active.model}',
+                        active == null
+                            ? '尚未配置渠道，点击添加'
+                            : '当前渠道：${active.name} · ${active.model}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),

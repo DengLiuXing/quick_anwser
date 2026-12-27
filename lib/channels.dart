@@ -10,17 +10,10 @@ const String _channelsKey = 'quick_answer.channels.v1';
 const String _activeChannelKey = 'quick_answer.active_channel';
 const String _keyPrefix = 'quick_answer.apikey.';
 
-const ModelChannel kDefaultChannel = ModelChannel(
-  id: 'deepseek',
-  name: 'DeepSeek',
-  baseUrl: 'https://api.deepseek.com',
-  model: 'deepseek-flash',
-);
-
 class ChannelStore extends ChangeNotifier {
   final FlutterSecureStorage _storage = const FlutterSecureStorage();
   final List<ModelChannel> _channels = [];
-  String _activeId = kDefaultChannel.id;
+  String _activeId = '';
   SharedPreferences? _prefs;
   Future<void>? _loadFuture;
 
@@ -53,20 +46,21 @@ class ChannelStore extends ChangeNotifier {
         _channels.clear();
       }
     }
-    if (_channels.isEmpty) _channels.add(kDefaultChannel);
     final savedActive = prefs.getString(_activeChannelKey);
-    _activeId = savedActive != null && _channels.any((c) => c.id == savedActive) ? savedActive : _channels.first.id;
+    _activeId = savedActive != null && _channels.any((c) => c.id == savedActive)
+        ? savedActive
+        : (_channels.isEmpty ? '' : _channels.first.id);
     await _persist();
     notifyListeners();
   }
 
   List<ModelChannel> get channels => List.unmodifiable(_channels);
 
-  ModelChannel get activeChannel {
+  ModelChannel? get activeChannel {
     for (final channel in _channels) {
       if (channel.id == _activeId) return channel;
     }
-    return _channels.isEmpty ? kDefaultChannel : _channels.first;
+    return null;
   }
 
   Future<void> _persist() async {
@@ -83,6 +77,7 @@ class ChannelStore extends ChangeNotifier {
   Future<ModelChannel> resolveActiveChannel() async {
     await ensureLoaded();
     final channel = activeChannel;
+    if (channel == null) throw StateError('尚未配置模型渠道');
     return channel.copyWith(apiKey: await apiKeyFor(channel.id));
   }
 
@@ -110,6 +105,7 @@ class ChannelStore extends ChangeNotifier {
     } else {
       _channels[index] = channel;
     }
+    if (_activeId.isEmpty) _activeId = channel.id;
     await _persist();
     notifyListeners();
   }

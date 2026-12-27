@@ -29,7 +29,7 @@ class ModelsPage extends StatelessWidget {
         listenable: channels,
         builder: (context, _) {
           final list = channels.channels;
-          final activeId = channels.activeChannel.id;
+          final activeId = channels.activeChannel?.id;
           return ListView(
             padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
             children: [
@@ -71,15 +71,27 @@ class ModelsPage extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 10),
-              for (var i = 0; i < list.length; i++) ...[
-                if (i > 0) const SizedBox(height: 12),
-                _ChannelCard(
-                  channels: channels,
-                  channel: list[i],
-                  active: list[i].id == activeId,
-                  onEdit: () => _edit(context, list[i]),
-                ),
-              ],
+              if (list.isEmpty)
+                AppCard(
+                  padding: const EdgeInsets.all(18),
+                  child: Text(
+                    '还没有模型渠道，点击下方按钮添加 OpenAI 兼容渠道。',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                      height: 1.5,
+                    ),
+                  ),
+                )
+              else
+                for (var i = 0; i < list.length; i++) ...[
+                  if (i > 0) const SizedBox(height: 12),
+                  _ChannelCard(
+                    channels: channels,
+                    channel: list[i],
+                    active: list[i].id == activeId,
+                    onEdit: () => _edit(context, list[i]),
+                  ),
+                ],
               const SizedBox(height: 16),
               FilledButton.tonalIcon(
                 onPressed: () => _edit(context, null),

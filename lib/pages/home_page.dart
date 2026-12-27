@@ -433,13 +433,14 @@ class _Header extends StatelessWidget {
 class _ChannelPill extends StatelessWidget {
   const _ChannelPill({required this.channel, required this.onTap});
 
-  final ModelChannel channel;
+  final ModelChannel? channel;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    final channel = this.channel;
     return SizedBox(
       width: double.infinity,
       child: Material(
@@ -465,7 +466,7 @@ class _ChannelPill extends StatelessWidget {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    '${channel.name} · ${channel.model}',
+                    channel == null ? '未配置渠道' : '${channel.name} · ${channel.model}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.labelLarge,
