@@ -51,9 +51,12 @@ class _CameraPageState extends State<CameraPage>
   Rect? _cropRect;
   Size _cropScreenSize = Size.zero;
   double _frameRatio = 0.75;
-  Offset? _frameCenter;
+  Offset? _frameCenterRatio;
   Rect? _currentFrameRect;
   Rect? _frameArea;
+
+  static const double _frameEdgeGap = 4;
+  static const double _frameSizeBoost = 1.15;
 
   static const List<({String label, double value})> _ratioPresets = [
     (label: '3:4', value: 0.75),
@@ -62,9 +65,6 @@ class _CameraPageState extends State<CameraPage>
     (label: '9:16', value: 0.5625),
     (label: '16:9', value: 1.7777777777777777),
   ];
-
-  static const double _frameEdgeGap = 4;
-  static const double _frameSizeBoost = 1.15;
 
   bool get _isResumed {
     final state = WidgetsBinding.instance.lifecycleState;
@@ -363,7 +363,7 @@ class _CameraPageState extends State<CameraPage>
     Size screen,
     double safeTop,
     double safeBottom,
-    Offset? center,
+    Offset? centerRatio,
   ) {
     final area = Rect.fromLTRB(
       _frameEdgeGap,
@@ -381,7 +381,12 @@ class _CameraPageState extends State<CameraPage>
       math.min(area.width, area.height * _frameRatio),
     );
     final height = width / _frameRatio;
-    final target = center ?? Offset(screen.width / 2, reference.center.dy);
+    final target = centerRatio == null
+        ? Offset(screen.width / 2, reference.center.dy)
+        : Offset(
+            area.left + centerRatio.dx * area.width,
+            area.top + centerRatio.dy * area.height,
+          );
     final halfW = width / 2;
     final halfH = height / 2;
     final cx = target.dx.clamp(area.left + halfW, area.right - halfW).toDouble();
@@ -405,7 +410,10 @@ class _CameraPageState extends State<CameraPage>
     final next = rect.center + delta;
     final cx = next.dx.clamp(area.left + halfW, area.right - halfW).toDouble();
     final cy = next.dy.clamp(area.top + halfH, area.bottom - halfH).toDouble();
-    setState(() => _frameCenter = Offset(cx, cy));
+    setState(() => _frameCenterRatio = Offset(
+          (cx - area.left) / area.width,
+          (cy - area.top) / area.height,
+        ));
   }
 
   void _selectRatio(double ratio) {
@@ -477,14 +485,14 @@ class _CameraPageState extends State<CameraPage>
                     constraints.biggest,
                     topInset + 44,
                     constraints.maxHeight - bottomReserved - 56,
-                    _frameCenter,
+                    _frameCenterRatio,
                   );
                   _cropRect = frame;
                   _cropScreenSize = constraints.biggest;
                   return Stack(
                     fit: StackFit.expand,
                     children: [
-                      _buildPreview(),
+                      _buildPreview(context),
                       Positioned(
                         left: 0,
                         right: 0,
@@ -545,7 +553,7 @@ class _CameraPageState extends State<CameraPage>
                           child: SafeArea(
                             top: false,
                             child: Padding(
-                              padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+                              padding: const EdgeInsets.fromLTRB(20, 0, 20, 44),
                               child: _buildShutter(),
                             ),
                           ),
@@ -614,7 +622,7 @@ class _CameraPageState extends State<CameraPage>
     );
   }
 
-  Widget _buildPreview() {
+  Widget _buildPreview(BuildContext context) {
     final error = _cameraError;
     if (error != null) {
       return _CameraErrorView(message: error, onRetry: _retryCamera);
@@ -623,7 +631,11 @@ class _CameraPageState extends State<CameraPage>
     if (controller == null || !controller.value.isInitialized) {
       return const _CameraLoading();
     }
-    final previewAspect = 1 / controller.value.aspectRatio;
+    final size = MediaQuery.sizeOf(context);
+    final landscape = size.width > size.height;
+    final previewAspect = landscape
+        ? controller.value.aspectRatio
+        : 1 / controller.value.aspectRatio;
     return ClipRect(
       child: FittedBox(
         fit: BoxFit.cover,
@@ -673,65 +685,50 @@ class _CameraPageState extends State<CameraPage>
   }
 
   Widget _buildShutter() {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Semantics(
-          button: true,
-          label: '拍照',
-          child: Material(
-            color: Colors.transparent,
-            shape: const CircleBorder(),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: () => unawaited(_capture()),
-              customBorder: const CircleBorder(),
-              splashColor: Colors.white24,
-              highlightColor: Colors.white10,
-              child: SizedBox(
-                width: 88,
-                height: 88,
-                child: Center(
-                  child: Container(
-                    width: 76,
-                    height: 76,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      border: Border.all(color: Colors.white, width: 4),
-                    ),
-                    padding: const EdgeInsets.all(7),
-                    child: Container(
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: _takingPicture ? Colors.white70 : Colors.white,
-                      ),
-                      child: _takingPicture
-                          ? const Padding(
-                              padding: EdgeInsets.all(12),
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2.4,
-                                color: Colors.black54,
-                              ),
-                            )
-                          : null,
-                    ),
+    return Semantics(
+      button: true,
+      label: '拍照',
+      child: Material(
+        color: Colors.transparent,
+        shape: const CircleBorder(),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => unawaited(_capture()),
+          customBorder: const CircleBorder(),
+          splashColor: Colors.white24,
+          highlightColor: Colors.white10,
+          child: SizedBox(
+            width: 88,
+            height: 88,
+            child: Center(
+              child: Container(
+                width: 76,
+                height: 76,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(color: Colors.white, width: 4),
+                ),
+                padding: const EdgeInsets.all(7),
+                child: Container(
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: _takingPicture ? Colors.white70 : Colors.white,
                   ),
+                  child: _takingPicture
+                      ? const Padding(
+                          padding: EdgeInsets.all(12),
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2.4,
+                            color: Colors.black54,
+                          ),
+                        )
+                      : null,
                 ),
               ),
             ),
           ),
         ),
-        const SizedBox(height: 8),
-        Text(
-          '轻点快门，连续拍摄',
-          style: TextStyle(
-            color: Colors.white.withValues(alpha: 0.88),
-            fontSize: 12,
-            fontWeight: FontWeight.w500,
-            shadows: const [Shadow(color: Colors.black54, blurRadius: 6)],
-          ),
-        ),
-      ],
+      ),
     );
   }
 
