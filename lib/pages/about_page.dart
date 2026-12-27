@@ -5,7 +5,7 @@ import '../theme.dart';
 import '../widgets.dart';
 
 class AboutPage extends StatelessWidget {
-  const AboutPage({super.key, this.version = '1.3.1'});
+  const AboutPage({super.key, this.version = '1.4.0'});
 
   final String version;
 

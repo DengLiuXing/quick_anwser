@@ -68,11 +68,14 @@ class _HomePageState extends State<HomePage> {
   }
 
   void _openSettings(BuildContext context) {
-    final store = settings;
-    if (store == null) return;
+    final settingsStore = settings;
+    if (settingsStore == null) return;
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => SettingsPage(settings: store, channels: channels),
+        builder: (_) => SettingsPage(
+          settings: settingsStore,
+          channels: channels,
+        ),
       ),
     );
   }
@@ -153,7 +156,7 @@ class _HomePageState extends State<HomePage> {
         final scheme = Theme.of(dialogContext).colorScheme;
         return AlertDialog(
           title: const Text('删除历史记录？'),
-          content: Text('将删除选中的 ${targets.length} 条记录及其缩略图、答案，删除后无法恢复。'),
+          content: Text('将删除选中的 ${targets.length} 条历史记录（含照片、答案），删除后无法恢复。'),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(dialogContext).pop(false),

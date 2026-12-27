@@ -148,20 +148,28 @@ class _ShotSummaryCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final String preview;
-    final Color previewColor;
+    String? markdownPreview;
+    String? plainPreview;
+    var previewColor = scheme.onSurface;
     switch (shot.status) {
       case ShotStatus.pending:
         final partial = shot.answer?.trim() ?? '';
-        preview = partial.isEmpty ? '正在识别这张照片…' : partial;
-        previewColor = partial.isEmpty ? scheme.onSurfaceVariant : scheme.onSurface;
+        if (partial.isEmpty) {
+          plainPreview = '正在识别这张照片…';
+          previewColor = scheme.onSurfaceVariant;
+        } else {
+          markdownPreview = previewAnswerText(partial);
+        }
       case ShotStatus.done:
         final answer = shot.answer?.trim() ?? '';
-        preview = answer.isEmpty ? '已完成，但答案为空' : answer;
-        previewColor = scheme.onSurface;
+        if (answer.isEmpty) {
+          plainPreview = '已完成，但答案为空';
+        } else {
+          markdownPreview = previewAnswerText(answer);
+        }
       case ShotStatus.error:
         final error = shot.error?.trim() ?? '';
-        preview = error.isEmpty ? '识别失败' : error;
+        plainPreview = error.isEmpty ? '识别失败' : error;
         previewColor = scheme.error;
     }
     return AppCard(
@@ -201,15 +209,46 @@ class _ShotSummaryCard extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 8),
-                Text(
-                  preview,
-                  maxLines: 4,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    height: 1.5,
-                    color: previewColor,
+                if (markdownPreview != null)
+                  IgnorePointer(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxHeight: 96),
+                      child: ClipRect(
+                        child: ShaderMask(
+                          blendMode: BlendMode.dstIn,
+                          shaderCallback: (bounds) => const LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [Colors.white, Colors.white, Colors.transparent],
+                            stops: [0, 0.82, 1],
+                          ).createShader(bounds),
+                          child: OverflowBox(
+                            alignment: Alignment.topLeft,
+                            minHeight: 0,
+                            maxHeight: double.infinity,
+                            child: Padding(
+                              padding: const EdgeInsets.only(bottom: 16),
+                              child: AnswerMarkdown(
+                                data: markdownPreview,
+                                compact: true,
+                                selectable: false,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  )
+                else
+                  Text(
+                    plainPreview ?? '',
+                    maxLines: 4,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      height: 1.5,
+                      color: previewColor,
+                    ),
                   ),
-                ),
               ],
             ),
           ),
@@ -253,7 +292,7 @@ class ShotDetailPage extends StatelessWidget {
       body: ListenableBuilder(
         listenable: store,
         builder: (context, _) {
-          final path = store.thumbnailPath(session, shot);
+          final path = store.imagePath(session, shot);
           final answer = shot.answer?.trim() ?? '';
           final done = shot.status == ShotStatus.done && answer.isNotEmpty;
           final placeholder = Container(
@@ -268,13 +307,44 @@ class ShotDetailPage extends StatelessWidget {
                 borderRadius: BorderRadius.circular(kRadiusBlock),
                 child: AspectRatio(
                   aspectRatio: 4 / 3,
-                  child: path == null
-                      ? placeholder
-                      : Image.file(
-                          File(path),
-                          fit: BoxFit.contain,
-                          errorBuilder: (_, _, _) => placeholder,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      path == null
+                          ? placeholder
+                          : Image.file(
+                              File(path),
+                              fit: BoxFit.contain,
+                              errorBuilder: (_, _, _) => placeholder,
+                            ),
+                      if (path != null)
+                        Material(
+                          color: Colors.transparent,
+                          child: InkWell(
+                            onTap: () => openFullscreenImage(context, path),
+                            child: Align(
+                              alignment: Alignment.bottomRight,
+                              child: Padding(
+                                padding: const EdgeInsets.all(10),
+                                child: Container(
+                                  width: 34,
+                                  height: 34,
+                                  decoration: BoxDecoration(
+                                    color: Colors.black.withValues(alpha: 0.5),
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: const Icon(
+                                    Icons.zoom_in_rounded,
+                                    size: 20,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
                         ),
+                    ],
+                  ),
                 ),
               ),
               const SizedBox(height: 14),

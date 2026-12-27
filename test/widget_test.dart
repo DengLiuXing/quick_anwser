@@ -8,6 +8,7 @@ import 'package:quick_answer/channels.dart';
 import 'package:quick_answer/main.dart';
 import 'package:quick_answer/models.dart';
 import 'package:quick_answer/pages/models_page.dart';
+import 'package:quick_answer/pages/session_detail_page.dart';
 import 'package:quick_answer/pages/settings_page.dart';
 import 'package:quick_answer/session_store.dart';
 import 'package:quick_answer/settings.dart';
@@ -181,11 +182,11 @@ void main() {
     await tester.runAsync(() async {
       final bytes = img.encodeJpg(img.Image(width: 8, height: 8));
       final solve = store.beginSession(PromptChoice.solve);
-      final solveShot = await store.addShot(solve, thumbnail: Uint8List.fromList(bytes));
+      final solveShot = await store.addShot(solve, image: Uint8List.fromList(bytes));
       await store.completeShot(solve, solveShot, '答案 42');
       await Future<void>.delayed(const Duration(milliseconds: 2));
       final ocr = store.beginSession(PromptChoice.ocr);
-      final ocrShot = await store.addShot(ocr, thumbnail: Uint8List.fromList(bytes));
+      final ocrShot = await store.addShot(ocr, image: Uint8List.fromList(bytes));
       await store.completeShot(ocr, ocrShot, '文字');
     });
 
@@ -220,7 +221,7 @@ void main() {
     await tester.runAsync(() async {
       final session = store.beginSession(PromptChoice.solve);
       final bytes = img.encodeJpg(img.Image(width: 8, height: 8));
-      final shot = await store.addShot(session, thumbnail: Uint8List.fromList(bytes));
+      final shot = await store.addShot(session, image: Uint8List.fromList(bytes));
       await store.completeShot(session, shot, '答案 42');
     });
 
@@ -262,5 +263,60 @@ void main() {
     expect(find.text('0 个'), findsOneWidget);
     expect(find.text('还没有模型渠道，点击下方按钮添加 OpenAI 兼容渠道。'), findsOneWidget);
     expect(find.text('添加自定义渠道'), findsOneWidget);
+  });
+
+  testWidgets('shot detail opens the image full screen on tap', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(800, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    late Session session;
+    late Shot shot;
+    await tester.runAsync(() async {
+      final bytes = img.encodeJpg(img.Image(width: 8, height: 8));
+      session = store.beginSession(PromptChoice.solve);
+      shot = await store.addShot(session, image: Uint8List.fromList(bytes));
+      await store.completeShot(session, shot, '答案 42');
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ShotDetailPage(store: store, session: session, shot: shot),
+      ),
+    );
+    await tester.pump();
+    expect(find.byType(InteractiveViewer), findsNothing);
+    expect(find.byIcon(Icons.zoom_in_rounded), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.zoom_in_rounded));
+    await tester.pumpAndSettle();
+    expect(find.byType(InteractiveViewer), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.close_rounded));
+    await tester.pumpAndSettle();
+    expect(find.byType(InteractiveViewer), findsNothing);
+  });
+
+  testWidgets('shot list preview renders markdown without the leading skip notice', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(500, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    late Session session;
+    await tester.runAsync(() async {
+      final bytes = img.encodeJpg(img.Image(width: 8, height: 8));
+      session = store.beginSession(PromptChoice.ocr);
+      final shot = await store.addShot(session, image: Uint8List.fromList(bytes));
+      await store.completeShot(
+        session,
+        shot,
+        '>已跳过：顶部状态栏\n\n**加粗要点**\n\n- 第一项\n- 第二项',
+      );
+    });
+    await tester.pumpWidget(
+      MaterialApp(home: SessionDetailPage(store: store, session: session)),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('**'), findsNothing);
+    expect(find.textContaining('顶部状态栏'), findsNothing);
+    expect(find.textContaining('加粗要点'), findsWidgets);
+
+    await tester.tap(find.text('已完成'));
+    await tester.pumpAndSettle();
+    expect(find.text('拍摄详情'), findsOneWidget);
+    expect(find.textContaining('顶部状态栏'), findsWidgets);
   });
 }

@@ -79,7 +79,7 @@ class Shot {
   Shot({
     required this.id,
     required this.createdAt,
-    required this.thumbFile,
+    required this.imageFile,
     required this.status,
     this.answer,
     this.error,
@@ -87,7 +87,7 @@ class Shot {
 
   final String id;
   final DateTime createdAt;
-  final String thumbFile;
+  String imageFile;
   ShotStatus status;
   String? answer;
   String? error;
@@ -95,7 +95,7 @@ class Shot {
   Map<String, Object?> toJson() => {
         'id': id,
         'createdAt': createdAt.toIso8601String(),
-        'thumbFile': thumbFile,
+        'imageFile': imageFile,
         'status': status.name,
         'answer': answer,
         'error': error,
@@ -107,10 +107,15 @@ class Shot {
       'error' => ShotStatus.error,
       _ => ShotStatus.pending,
     };
+    final rawImage = json['imageFile'];
+    final rawThumb = json['thumbFile'];
+    final imageFile = rawImage is String && rawImage.isNotEmpty
+        ? rawImage
+        : (rawThumb is String ? rawThumb : '');
     return Shot(
       id: (json['id'] as String?) ?? '',
       createdAt: DateTime.tryParse((json['createdAt'] as String?) ?? '') ?? DateTime.now(),
-      thumbFile: (json['thumbFile'] as String?) ?? '',
+      imageFile: imageFile,
       status: status,
       answer: json['answer'] as String?,
       error: json['error'] as String?,

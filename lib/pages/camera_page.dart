@@ -325,17 +325,17 @@ class _CameraPageState extends State<CameraPage>
         height: cropRect?.height ?? 0,
         crop: cropRect != null && !cropScreenSize.isEmpty,
       );
-      final processed = await compute<CaptureTask, ProcessedImage>(
+      final image = await compute<CaptureTask, Uint8List>(
         processCaptureTask,
         task,
       );
-      final shot = await store.addShot(session, thumbnail: processed.thumbnail);
+      final shot = await store.addShot(session, image: image);
       if (_autoOpenDrawer) _scheduleAutoReveal(shot.id);
       await vision.enqueue(
         session: session,
         shot: shot,
         prompt: session.prompt,
-        imageBytes: processed.upload,
+        imageBytes: image,
       );
     } on FormatException catch (error) {
       _showMessage(error.message);
@@ -900,6 +900,7 @@ class _ShotAnswerCard extends StatelessWidget {
     final scheme = theme.colorScheme;
     final answer = shot.answer;
     final hasPartialAnswer = answer != null && answer.trim().isNotEmpty;
+    final imagePath = store.imagePath(session, shot);
     return Padding(
       padding: const EdgeInsets.fromLTRB(14, 2, 14, 14),
       child: Container(
@@ -917,12 +918,18 @@ class _ShotAnswerCard extends StatelessWidget {
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  ShotThumbnail(
-                    store: store,
-                    session: session,
-                    shot: shot,
-                    size: 54,
-                    radius: 14,
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: imagePath == null
+                        ? null
+                        : () => openFullscreenImage(context, imagePath),
+                    child: ShotThumbnail(
+                      store: store,
+                      session: session,
+                      shot: shot,
+                      size: 54,
+                      radius: 14,
+                    ),
                   ),
                   const SizedBox(width: 12),
                   Expanded(

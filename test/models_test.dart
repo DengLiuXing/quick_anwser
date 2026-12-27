@@ -125,7 +125,7 @@ void main() {
     session.shots.add(Shot(
       id: 'a',
       createdAt: DateTime(2026, 12, 14, 21, 1),
-      thumbFile: 'a.jpg',
+      imageFile: 'a.jpg',
       status: ShotStatus.pending,
     ));
     final decoded = Session.fromJson(
@@ -135,6 +135,7 @@ void main() {
     expect(decoded.promptName, '自定义');
     expect(decoded.prompt, '只写答案');
     expect(decoded.shots.single.id, 'a');
+    expect(decoded.shots.single.imageFile, 'a.jpg');
     expect(decoded.shots.single.status, ShotStatus.pending);
   });
 }

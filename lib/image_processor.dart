@@ -3,13 +3,6 @@ import 'dart:typed_data';
 
 import 'package:image/image.dart' as img;
 
-class ProcessedImage {
-  const ProcessedImage({required this.upload, required this.thumbnail});
-
-  final Uint8List upload;
-  final Uint8List thumbnail;
-}
-
 class CaptureCrop {
   const CaptureCrop({
     required this.screenWidth,
@@ -39,7 +32,7 @@ typedef CaptureTask = ({
   bool crop,
 });
 
-ProcessedImage processCaptureTask(CaptureTask task) {
+Uint8List processCaptureTask(CaptureTask task) {
   return processCapturedImage(
     task.bytes,
     crop: task.crop
@@ -55,15 +48,12 @@ ProcessedImage processCaptureTask(CaptureTask task) {
   );
 }
 
-ProcessedImage processCapturedImage(Uint8List captured, {CaptureCrop? crop}) {
+Uint8List processCapturedImage(Uint8List captured, {CaptureCrop? crop}) {
   final decoded = img.decodeImage(captured);
   if (decoded == null) throw const FormatException('无法解码这张照片');
   final oriented = img.bakeOrientation(decoded);
   final source = crop == null ? oriented : _cropToViewport(oriented, crop);
-  return ProcessedImage(
-    upload: _encodeWithin(source, 1280, 85),
-    thumbnail: _encodeWithin(source, 320, 72),
-  );
+  return _encodeWithin(source, 1280, 85);
 }
 
 img.Image _cropToViewport(img.Image source, CaptureCrop crop) {

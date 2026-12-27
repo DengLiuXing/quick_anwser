@@ -71,7 +71,7 @@ void main() {
     final session = store.beginSession(PromptChoice.solve);
     final shots = <Shot>[];
     for (var i = 0; i < 6; i++) {
-      shots.add(await store.addShot(session, thumbnail: Uint8List.fromList([0])));
+      shots.add(await store.addShot(session, image: Uint8List.fromList([0])));
     }
     final enqueues = <Future<void>>[];
     for (var i = 0; i < 6; i++) {
@@ -131,7 +131,7 @@ void main() {
       ),
     );
     final session = store.beginSession(PromptChoice.ocr);
-    final shot = await store.addShot(session, thumbnail: Uint8List.fromList([1]));
+    final shot = await store.addShot(session, image: Uint8List.fromList([1]));
     await service.enqueue(
       session: session,
       shot: shot,

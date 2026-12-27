@@ -51,7 +51,7 @@ class SessionStore extends ChangeNotifier {
     return session;
   }
 
-  Future<Shot> addShot(Session session, {required Uint8List thumbnail}) async {
+  Future<Shot> addShot(Session session, {required Uint8List image}) async {
     if (_deletedSessionIds.contains(session.id)) throw StateError('会话已删除');
     final root = _root;
     if (root == null) throw StateError('SessionStore 尚未初始化');
@@ -60,12 +60,12 @@ class SessionStore extends ChangeNotifier {
     final shot = Shot(
       id: id,
       createdAt: now,
-      thumbFile: '$id.jpg',
+      imageFile: '$id.jpg',
       status: ShotStatus.pending,
     );
     final dir = Directory(_join(root.path, session.id));
     await dir.create(recursive: true);
-    await File(_join(dir.path, shot.thumbFile)).writeAsBytes(thumbnail, flush: true);
+    await File(_join(dir.path, shot.imageFile)).writeAsBytes(image, flush: true);
     session.shots.add(shot);
     if (!_sessions.contains(session)) {
       final index = _sessions.indexWhere((item) => !item.createdAt.isAfter(session.createdAt));
@@ -140,10 +140,10 @@ class SessionStore extends ChangeNotifier {
     if (root != null) await _deleteDir(Directory(_join(root.path, session.id)));
   }
 
-  String? thumbnailPath(Session session, Shot shot) {
+  String? imagePath(Session session, Shot shot) {
     final root = _root;
-    if (root == null || shot.thumbFile.isEmpty) return null;
-    return _join(_join(root.path, session.id), shot.thumbFile);
+    if (root == null || shot.imageFile.isEmpty) return null;
+    return _join(_join(root.path, session.id), shot.imageFile);
   }
 
   Future<void> _loadSessions() async {
@@ -163,7 +163,29 @@ class SessionStore extends ChangeNotifier {
           continue;
         }
         var changed = false;
-        for (final shot in session.shots) {
+        final rawShots = decoded['shots'];
+        for (var i = 0; i < session.shots.length; i++) {
+          final shot = session.shots[i];
+          if (rawShots is List && i < rawShots.length && rawShots[i] is Map) {
+            final raw = rawShots[i] as Map;
+            final legacyOriginal = raw['originalFile'];
+            if (legacyOriginal is String && legacyOriginal.isNotEmpty) {
+              final originalFile = File(_join(entity.path, legacyOriginal));
+              if (await originalFile.exists()) {
+                final oldImage = shot.imageFile;
+                shot.imageFile = legacyOriginal;
+                if (oldImage.isNotEmpty && oldImage != legacyOriginal) {
+                  try {
+                    final oldFile = File(_join(entity.path, oldImage));
+                    if (await oldFile.exists()) await oldFile.delete();
+                  } catch (error) {
+                    debugPrint('清理旧缩略图失败：$error');
+                  }
+                }
+                changed = true;
+              }
+            }
+          }
           if (shot.status == ShotStatus.pending) {
             shot
               ..status = ShotStatus.error

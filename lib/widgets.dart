@@ -13,6 +13,8 @@ class AnswerMarkdown extends StatelessWidget {
     required this.data,
     this.onSwipeLeft,
     this.onSwipeRight,
+    this.compact = false,
+    this.selectable = true,
   });
 
   final String data;
@@ -23,41 +25,61 @@ class AnswerMarkdown extends StatelessWidget {
   /// 行内横向滚动内容滑到最左端后继续向右滑。
   final VoidCallback? onSwipeRight;
 
+  /// 使用更紧凑的字号与间距，适合列表卡片预览。
+  final bool compact;
+
+  /// 是否允许长按选择文字；预览卡片通常关闭，避免抢占点击手势。
+  final bool selectable;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final bodyStyle = theme.textTheme.bodyLarge?.copyWith(fontSize: 16, height: 1.62);
-    final markdown = SelectionArea(
-      child: GptMarkdown(
-        data,
-        style: bodyStyle,
-        textDirection: Directionality.of(context),
-        useDollarSignsForLatex: true,
-        styleSheet: GptMarkdownStyleSheet(
-          blockSpacing: 8,
-          latex: LatexStyle(
-            textStyle: theme.textTheme.bodyLarge?.copyWith(fontSize: 16),
-            scrollBlockHorizontally: true,
-            padding: const EdgeInsets.symmetric(vertical: 6),
-          ),
+    final baseTextTheme = compact ? theme.textTheme.bodyMedium : theme.textTheme.bodyLarge;
+    final fontSize = compact ? 14.0 : 16.0;
+    final bodyStyle = baseTextTheme?.copyWith(
+      fontSize: fontSize,
+      height: compact ? 1.45 : 1.62,
+    );
+    final gptMarkdown = GptMarkdown(
+      data,
+      style: bodyStyle,
+      textDirection: Directionality.of(context),
+      useDollarSignsForLatex: true,
+      styleSheet: GptMarkdownStyleSheet(
+        blockSpacing: compact ? 4 : 8,
+        heading: compact
+            ? HeadingStyle(
+                textStyle: baseTextTheme?.copyWith(
+                  fontSize: 15,
+                  height: 1.35,
+                  fontWeight: FontWeight.w700,
+                ),
+                showDivider: false,
+              )
+            : null,
+        latex: LatexStyle(
+          textStyle: baseTextTheme?.copyWith(fontSize: fontSize),
+          scrollBlockHorizontally: true,
+          padding: EdgeInsets.symmetric(vertical: compact ? 2 : 6),
+        ),
         blockQuote: BlockQuoteStyle(
           barWidth: 3,
           barColor: scheme.outlineVariant,
           backgroundColor: scheme.surfaceContainerHighest,
         ),
-          codeBlock: CodeBlockStyle(
-            backgroundColor: scheme.surface,
-            borderColor: scheme.outlineVariant,
-            borderRadius: const Radius.circular(kRadiusTab),
-            fontSize: 14,
-          ),
-          table: TableStyle(
-            borderRadius: const Radius.circular(kRadiusTab),
-          ),
+        codeBlock: CodeBlockStyle(
+          backgroundColor: scheme.surface,
+          borderColor: scheme.outlineVariant,
+          borderRadius: const Radius.circular(kRadiusTab),
+          fontSize: compact ? 12 : 14,
+        ),
+        table: TableStyle(
+          borderRadius: const Radius.circular(kRadiusTab),
         ),
       ),
     );
+    final markdown = selectable ? SelectionArea(child: gptMarkdown) : gptMarkdown;
     if (onSwipeLeft == null && onSwipeRight == null) return markdown;
     return _HorizontalEdgeSwipeListener(
       onSwipeLeft: onSwipeLeft,
@@ -195,7 +217,7 @@ class ShotThumbnail extends StatelessWidget {
         color: theme.colorScheme.onSurfaceVariant,
       ),
     );
-    final path = store.thumbnailPath(session, shot);
+    final path = store.imagePath(session, shot);
     if (path == null) {
       return ClipRRect(borderRadius: BorderRadius.circular(radius), child: placeholder);
     }
@@ -207,6 +229,7 @@ class ShotThumbnail extends StatelessWidget {
         height: size,
         fit: BoxFit.cover,
         gaplessPlayback: true,
+        cacheWidth: (size * MediaQuery.devicePixelRatioOf(context)).round(),
         errorBuilder: (_, _, _) => placeholder,
       ),
     );
@@ -361,6 +384,72 @@ class AppSectionHeader extends StatelessWidget {
           trailing!,
         ],
       ],
+    );
+  }
+}
+
+void openFullscreenImage(BuildContext context, String path) {
+  Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      fullscreenDialog: true,
+      builder: (_) => FullscreenImagePage(path: path),
+    ),
+  );
+}
+
+class FullscreenImagePage extends StatelessWidget {
+  const FullscreenImagePage({super.key, required this.path});
+
+  final String path;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.black,
+      body: Stack(
+        children: [
+          Positioned.fill(
+            child: LayoutBuilder(
+              builder: (context, constraints) => InteractiveViewer(
+                minScale: 1,
+                maxScale: 5,
+                child: SizedBox(
+                  width: constraints.maxWidth,
+                  height: constraints.maxHeight,
+                  child: Image.file(
+                    File(path),
+                    fit: BoxFit.contain,
+                    errorBuilder: (_, _, _) => const Center(
+                      child: Icon(
+                        Icons.broken_image_outlined,
+                        size: 56,
+                        color: Colors.white54,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          SafeArea(
+            child: Align(
+              alignment: Alignment.topRight,
+              child: Padding(
+                padding: const EdgeInsets.all(8),
+                child: IconButton(
+                  tooltip: '关闭',
+                  onPressed: () => Navigator.of(context).pop(),
+                  style: IconButton.styleFrom(
+                    backgroundColor: Colors.black45,
+                    foregroundColor: Colors.white,
+                  ),
+                  icon: const Icon(Icons.close_rounded),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
