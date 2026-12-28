@@ -5,8 +5,11 @@ import 'dart:math' as math;
 import 'package:camera/camera.dart';
 import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/services.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../aurora_progress_pill.dart';
+import '../camera_layout.dart';
 import '../channels.dart';
 import '../format.dart';
 import '../image_processor.dart';
@@ -16,6 +19,10 @@ import '../settings.dart';
 import '../theme.dart';
 import '../vision_service.dart';
 import '../widgets.dart';
+
+const Duration _promptCollapseDelay = Duration(seconds: 2);
+const double _drawerHandleHeight = 44;
+const double _drawerHeaderHeight = 48;
 
 class CameraPage extends StatefulWidget {
   const CameraPage({
@@ -54,9 +61,8 @@ class _CameraPageState extends State<CameraPage>
   Offset? _frameCenterRatio;
   Rect? _currentFrameRect;
   Rect? _frameArea;
-
-  static const double _frameEdgeGap = 4;
-  static const double _frameSizeBoost = 1.15;
+  Timer? _promptCollapseTimer;
+  bool _promptExpanded = false;
 
   static const List<({String label, double value})> _ratioPresets = [
     (label: '3:4', value: 0.75),
@@ -86,6 +92,7 @@ class _CameraPageState extends State<CameraPage>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _promptCollapseTimer?.cancel();
     _drawerController.removeStatusListener(_onDrawerStatusChanged);
     _drawerController.dispose();
     _pageController.dispose();
@@ -359,61 +366,34 @@ class _CameraPageState extends State<CameraPage>
     );
   }
 
-  Rect _frameRect(
-    Size screen,
-    double safeTop,
-    double safeBottom,
-    Offset? centerRatio,
-  ) {
-    final area = Rect.fromLTRB(
-      _frameEdgeGap,
-      _frameEdgeGap,
-      screen.width - _frameEdgeGap,
-      screen.height - _frameEdgeGap,
+  Rect _layoutFrame(Rect area, Offset? centerRatio) {
+    final rect = cameraFrameRect(
+      area: area,
+      ratio: _frameRatio,
+      centerRatio: centerRatio,
     );
-    final reference = Rect.fromLTRB(16, safeTop, screen.width - 16, safeBottom);
-    final legacyWidth = math.min(
-      reference.width * 0.86,
-      reference.height * _frameRatio,
-    );
-    final width = math.min(
-      legacyWidth * _frameSizeBoost,
-      math.min(area.width, area.height * _frameRatio),
-    );
-    final height = width / _frameRatio;
-    final target = centerRatio == null
-        ? Offset(screen.width / 2, reference.center.dy)
-        : Offset(
-            area.left + centerRatio.dx * area.width,
-            area.top + centerRatio.dy * area.height,
-          );
-    final halfW = width / 2;
-    final halfH = height / 2;
-    final cx = target.dx.clamp(area.left + halfW, area.right - halfW).toDouble();
-    final cy = target.dy.clamp(area.top + halfH, area.bottom - halfH).toDouble();
     _frameArea = area;
-    final rect = Rect.fromCenter(
-      center: Offset(cx, cy),
-      width: width,
-      height: height,
-    );
-    _currentFrameRect = rect;
+    _currentFrameRect = rect.isEmpty ? null : rect;
     return rect;
   }
 
   void _moveFrame(Offset delta) {
     final rect = _currentFrameRect;
     final area = _frameArea;
-    if (rect == null || area == null) return;
-    final halfW = rect.width / 2;
-    final halfH = rect.height / 2;
-    final next = rect.center + delta;
-    final cx = next.dx.clamp(area.left + halfW, area.right - halfW).toDouble();
-    final cy = next.dy.clamp(area.top + halfH, area.bottom - halfH).toDouble();
-    setState(() => _frameCenterRatio = Offset(
-          (cx - area.left) / area.width,
-          (cy - area.top) / area.height,
-        ));
+    if (rect == null || area == null || area.width <= 0 || area.height <= 0) {
+      return;
+    }
+    final center = clampCameraFrameCenter(
+      area: area,
+      frameSize: rect.size,
+      target: rect.center + delta,
+    );
+    setState(
+      () => _frameCenterRatio = Offset(
+        (center.dx - area.left) / area.width,
+        (center.dy - area.top) / area.height,
+      ),
+    );
   }
 
   void _selectRatio(double ratio) {
@@ -421,11 +401,24 @@ class _CameraPageState extends State<CameraPage>
     setState(() => _frameRatio = ratio);
   }
 
+  void _togglePromptBadge() {
+    _promptCollapseTimer?.cancel();
+    if (_promptExpanded) {
+      setState(() => _promptExpanded = false);
+      return;
+    }
+    setState(() => _promptExpanded = true);
+    _promptCollapseTimer = Timer(_promptCollapseDelay, () {
+      if (mounted) setState(() => _promptExpanded = false);
+    });
+  }
+
   Widget _buildRatioBar(BuildContext context) {
     return Center(
       child: Material(
-        color: Colors.black.withValues(alpha: 0.55),
-        borderRadius: BorderRadius.circular(999),
+        key: const ValueKey('camera-ratio-bar'),
+        color: Colors.black.withValues(alpha: 0.45),
+        shape: const StadiumBorder(),
         clipBehavior: Clip.antiAlias,
         child: Padding(
           padding: const EdgeInsets.all(5),
@@ -475,20 +468,26 @@ class _CameraPageState extends State<CameraPage>
               return LayoutBuilder(
                 builder: (context, constraints) {
                   final topInset = media.padding.top;
-                  final bottomReserved = 158 + media.padding.bottom;
                   final drawerHeight = constraints.maxHeight;
                   final peek = math.min(
-                    math.max(topInset + 40, constraints.maxHeight * 0.05),
+                    math.max(
+                      topInset + _drawerHeaderHeight,
+                      constraints.maxHeight * 0.05,
+                    ),
                     drawerHeight,
                   );
-                  final frame = _frameRect(
-                    constraints.biggest,
-                    topInset + 44,
-                    constraints.maxHeight - bottomReserved - 56,
-                    _frameCenterRatio,
+                  final screenSize = constraints.biggest;
+                  final hudRegion = cameraHudRegion(
+                    screen: screenSize,
+                    drawerPeek: peek,
+                    bottomInset: media.padding.bottom,
                   );
-                  _cropRect = frame;
-                  _cropScreenSize = constraints.biggest;
+                  final viewfinderArea = Offset.zero & hudRegion.size;
+                  final frame = _layoutFrame(viewfinderArea, _frameCenterRatio);
+                  _cropRect = frame.isEmpty
+                      ? null
+                      : frame.shift(hudRegion.topLeft);
+                  _cropScreenSize = screenSize;
                   return Stack(
                     fit: StackFit.expand,
                     children: [
@@ -513,38 +512,49 @@ class _CameraPageState extends State<CameraPage>
                           ),
                         ),
                       ),
-                      if (ready) ...[
-                        Positioned.fill(
-                          child: IgnorePointer(
-                            child: CustomPaint(
-                              painter: _ViewfinderPainter(rect: frame),
-                            ),
+                      Positioned.fromRect(
+                        rect: hudRegion,
+                        child: ClipRect(
+                          child: Stack(
+                            children: [
+                              if (ready && !frame.isEmpty) ...[
+                                Positioned.fill(
+                                  child: IgnorePointer(
+                                    child: CustomPaint(
+                                      painter: _ViewfinderPainter(rect: frame),
+                                    ),
+                                  ),
+                                ),
+                                Positioned.fromRect(
+                                  rect: frame,
+                                  child: GestureDetector(
+                                    behavior: HitTestBehavior.opaque,
+                                    onPanUpdate: (details) =>
+                                        _moveFrame(details.delta),
+                                    child: const SizedBox.expand(),
+                                  ),
+                                ),
+                              ],
+                            ],
                           ),
-                        ),
-                        Positioned.fromRect(
-                          rect: frame,
-                          child: GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            onPanUpdate: (details) => _moveFrame(details.delta),
-                            child: const SizedBox.expand(),
-                          ),
-                        ),
-                        Positioned(
-                          left: 16,
-                          right: 16,
-                          bottom: bottomReserved + 8,
-                          child: _buildRatioBar(context),
-                        ),
-                      ],
-                      Positioned(
-                        top: peek,
-                        left: 0,
-                        right: 0,
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 16),
-                          child: _buildTopBar(context),
                         ),
                       ),
+                      Positioned(
+                        top: hudRegion.top + kCameraHudEdge,
+                        left: 0,
+                        right: 0,
+                        child: Center(child: _buildPromptLockBadge()),
+                      ),
+                      if (ready)
+                        Positioned(
+                          left: 0,
+                          right: 0,
+                          bottom:
+                              screenSize.height -
+                              hudRegion.bottom +
+                              kCameraHudEdge,
+                          child: _buildRatioBar(context),
+                        ),
                       if (ready)
                         Positioned(
                           left: 0,
@@ -648,39 +658,63 @@ class _CameraPageState extends State<CameraPage>
     );
   }
 
-  Widget _buildTopBar(BuildContext context) {
+  Widget _buildPromptLockBadge() {
     final session = widget.session;
-    return Row(
-      children: [
-        _OverlayIconButton(
-          icon: Icons.arrow_back_rounded,
-          tooltip: '返回',
-          onTap: () => Navigator.of(context).maybePop(),
-        ),
-        const Spacer(),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          decoration: BoxDecoration(
-            color: Colors.black.withValues(alpha: 0.45),
-            borderRadius: BorderRadius.circular(999),
+    final expanded = _promptExpanded;
+    return Semantics(
+      button: true,
+      label: expanded ? '${session.promptName}任务 · 提示词已锁定' : '提示词已锁定',
+      child: Material(
+        color: Colors.black.withValues(alpha: 0.45),
+        shape: const StadiumBorder(),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: _togglePromptBadge,
+          customBorder: const StadiumBorder(),
+          child: AnimatedSize(
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOutCubic,
+            alignment: Alignment.center,
+            child: expanded
+                ? SizedBox(
+                    height: kCameraCircleSize,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.lock_outline_rounded,
+                            size: 18,
+                            color: Colors.white,
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            '${session.promptName}任务 · 提示词已锁定',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  )
+                : const SizedBox(
+                    width: kCameraCircleSize,
+                    height: kCameraCircleSize,
+                    child: Center(
+                      child: Icon(
+                        Icons.lock_outline_rounded,
+                        size: 18,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
           ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(Icons.lock_outline_rounded, size: 14, color: Colors.white),
-              const SizedBox(width: 5),
-              Text(
-                '${session.promptName}任务 · 提示词已锁定',
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ],
-          ),
         ),
-      ],
+      ),
     );
   }
 
@@ -749,6 +783,13 @@ class _CameraPageState extends State<CameraPage>
             (shot.answer?.isNotEmpty ?? false))
         .length;
     final dragRange = math.max(drawerHeight - peek, 1).toDouble();
+    final handle = _buildDrawerHandle(
+      context,
+      shots: shots,
+      dragRange: dragRange,
+      doneCount: doneCount,
+      pendingCount: pendingCount,
+    );
     return Material(
       color: scheme.surface,
       clipBehavior: Clip.antiAlias,
@@ -794,77 +835,63 @@ class _CameraPageState extends State<CameraPage>
             ),
           ),
           SizedBox(height: topInset),
-          GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: _toggleDrawer,
-            onVerticalDragStart: (_) => _handleDragStart(),
-            onVerticalDragUpdate: (details) => _handleDragUpdate(details, dragRange),
-            onVerticalDragEnd: _handleDragEnd,
-            child: AnimatedBuilder(
-              animation: _drawerController,
-              builder: (context, child) => Padding(
-                padding: EdgeInsets.fromLTRB(
-                  20,
-                  8,
-                  20,
-                  12 + MediaQuery.of(context).padding.bottom * _drawerController.value,
-                ),
-                child: child,
-              ),
-              child: Row(
-                children: [
-                  Text(
-                    '拍摄记录',
-                    style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
-                  ),
-                  const SizedBox(width: 8),
-                  AnimatedBuilder(
-                    animation: _drawerController,
-                    builder: (context, _) => Icon(
-                      _drawerController.value > 0.5
-                          ? Icons.keyboard_arrow_up_rounded
-                          : Icons.keyboard_arrow_down_rounded,
-                      size: 18,
-                      color: scheme.onSurfaceVariant,
-                    ),
-                  ),
-                  const Spacer(),
-                  if (shots.isNotEmpty)
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: scheme.surfaceContainerHighest,
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (pendingCount > 0) ...[
-                            SizedBox(
-                              width: 12,
-                              height: 12,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: scheme.primary,
-                              ),
-                            ),
-                            const SizedBox(width: 6),
-                          ],
-                          Text(
-                            '$doneCount/${shots.length}',
-                            style: theme.textTheme.labelMedium?.copyWith(
-                              color: scheme.onSurfaceVariant,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
+          handle,
         ],
+      ),
+    );
+  }
+
+  Widget _buildDrawerHandle(
+    BuildContext context, {
+    required List<Shot> shots,
+    required double dragRange,
+    required int doneCount,
+    required int pendingCount,
+  }) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: _toggleDrawer,
+      onVerticalDragStart: (_) => _handleDragStart(),
+      onVerticalDragUpdate: (details) => _handleDragUpdate(details, dragRange),
+      onVerticalDragEnd: _handleDragEnd,
+      child: AnimatedBuilder(
+        animation: _drawerController,
+        builder: (context, child) => Padding(
+          padding: EdgeInsets.fromLTRB(
+            12,
+            2,
+            12,
+            2 +
+                (10 + MediaQuery.of(context).padding.bottom) *
+                    _drawerController.value,
+          ),
+          child: child,
+        ),
+        child: SizedBox(
+          width: double.infinity,
+          height: _drawerHandleHeight,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              Align(
+                alignment: Alignment.centerLeft,
+                child: _BackChevronButton(
+                  onTap: () => Navigator.of(context).maybePop(),
+                ),
+              ),
+              _DrawerHandleButton(onTap: _toggleDrawer),
+              if (shots.isNotEmpty)
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: AuroraProgressPill(
+                    doneCount: doneCount,
+                    total: shots.length,
+                    pending: pendingCount > 0,
+                  ),
+                ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -1132,32 +1159,60 @@ class _ShotAnswerScrollViewState extends State<_ShotAnswerScrollView> {
   }
 }
 
-class _OverlayIconButton extends StatelessWidget {
-  const _OverlayIconButton({
-    required this.icon,
-    required this.tooltip,
-    required this.onTap,
-  });
+class _BackChevronButton extends StatelessWidget {
+  const _BackChevronButton({required this.onTap});
 
-  final IconData icon;
-  final String tooltip;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Tooltip(
-      message: tooltip,
-      child: Material(
-        color: Colors.black.withValues(alpha: 0.45),
-        shape: const CircleBorder(),
-        clipBehavior: Clip.antiAlias,
+    final scheme = Theme.of(context).colorScheme;
+    return Semantics(
+      button: true,
+      label: '返回主页面',
+      child: Tooltip(
+        message: '返回主页面',
         child: InkWell(
           onTap: onTap,
           customBorder: const CircleBorder(),
           child: SizedBox(
-            width: 44,
-            height: 44,
-            child: Center(child: Icon(icon, color: Colors.white, size: 22)),
+            width: 36,
+            height: 36,
+            child: Icon(
+              Icons.chevron_left_rounded,
+              size: 30,
+              color: scheme.onSurface,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DrawerHandleButton extends StatelessWidget {
+  const _DrawerHandleButton({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Tooltip(
+      message: '拍摄记录',
+      child: InkWell(
+        onTap: onTap,
+        customBorder: const CircleBorder(),
+        child: SizedBox(
+          width: 56,
+          height: _drawerHandleHeight,
+          child: Center(
+            child: SvgPicture.asset(
+              'assets/icons/document.svg',
+              width: 26,
+              height: 26,
+              colorFilter: ColorFilter.mode(scheme.primary, BlendMode.srcIn),
+            ),
           ),
         ),
       ),
@@ -1284,17 +1339,22 @@ class _RatioChip extends StatelessWidget {
     final theme = Theme.of(context);
     return Material(
       color: selected ? Colors.white : Colors.transparent,
-      borderRadius: BorderRadius.circular(999),
+      shape: const CircleBorder(),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-          child: Text(
-            label,
-            style: theme.textTheme.labelMedium?.copyWith(
-              color: selected ? Colors.black : Colors.white,
-              fontWeight: FontWeight.w700,
+        customBorder: const CircleBorder(),
+        child: SizedBox(
+          width: kCameraCircleSize,
+          height: kCameraCircleSize,
+          child: Center(
+            child: Text(
+              label,
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: selected ? Colors.black : Colors.white,
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+              ),
             ),
           ),
         ),
