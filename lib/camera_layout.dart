@@ -13,6 +13,14 @@ const double kCameraHudGap = 12;
 const double kCameraViewfinderInset = 4;
 const double kCameraFrameSizeFactor = 0.96;
 
+/// 竖横姿态切换时非方形比例取倒数，方形比例保持不变。
+double cameraReciprocalRatio(double ratio) =>
+    (ratio - 1).abs() < 0.0001 ? 1 : 1 / ratio;
+
+/// 逻辑比例换算为锁竖屏坐标系下的取景框宽高比，横持时取倒数保持屏幕区域不变。
+double cameraScreenFrameRatio(double ratio, {required bool landscapeTilt}) =>
+    landscapeTilt ? cameraReciprocalRatio(ratio) : ratio;
+
 /// 取景器 HUD 规范容器：左右直达屏幕边缘，顶部接抽屉栏，底部停在快门区上方。
 Rect cameraHudRegion({
   required Size screen,

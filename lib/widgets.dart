@@ -1,8 +1,11 @@
 import 'dart:io';
+import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:gpt_markdown/gpt_markdown.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'gravity_rotation.dart';
 import 'models.dart';
 import 'session_store.dart';
 import 'theme.dart';
@@ -388,48 +391,94 @@ class AppSectionHeader extends StatelessWidget {
   }
 }
 
-void openFullscreenImage(BuildContext context, String path) {
+void openFullscreenImage(
+  BuildContext context,
+  String path, {
+  ValueListenable<double>? gravityRotation,
+}) {
   Navigator.of(context).push(
     MaterialPageRoute<void>(
       fullscreenDialog: true,
-      builder: (_) => FullscreenImagePage(path: path),
+      builder: (_) => FullscreenImagePage(
+        path: path,
+        gravityRotation: gravityRotation,
+      ),
     ),
   );
 }
 
 class FullscreenImagePage extends StatelessWidget {
-  const FullscreenImagePage({super.key, required this.path});
+  const FullscreenImagePage({
+    super.key,
+    required this.path,
+    this.gravityRotation,
+  });
 
   final String path;
+  final ValueListenable<double>? gravityRotation;
 
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.black,
-      body: Stack(
-        children: [
-          Positioned.fill(
-            child: LayoutBuilder(
-              builder: (context, constraints) => InteractiveViewer(
-                minScale: 1,
-                maxScale: 5,
-                child: SizedBox(
-                  width: constraints.maxWidth,
-                  height: constraints.maxHeight,
-                  child: Image.file(
-                    File(path),
-                    fit: BoxFit.contain,
-                    errorBuilder: (_, _, _) => const Center(
-                      child: Icon(
-                        Icons.broken_image_outlined,
-                        size: 56,
-                        color: Colors.white54,
+  Widget _buildViewer(double angle) {
+    final swapAxes = angle == math.pi / 2 || angle == -math.pi / 2;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final logicalWidth =
+            swapAxes ? constraints.maxHeight : constraints.maxWidth;
+        final logicalHeight =
+            swapAxes ? constraints.maxWidth : constraints.maxHeight;
+        return ClipRect(
+          child: OverflowBox(
+            minWidth: 0,
+            minHeight: 0,
+            maxWidth: double.infinity,
+            maxHeight: double.infinity,
+            child: Transform.rotate(
+              key: const ValueKey('fullscreen-image-rotation'),
+              angle: angle,
+              child: SizedBox(
+                width: logicalWidth,
+                height: logicalHeight,
+                child: InteractiveViewer(
+                  minScale: 1,
+                  maxScale: 5,
+                  child: SizedBox(
+                    width: logicalWidth,
+                    height: logicalHeight,
+                    child: Image.file(
+                      File(path),
+                      fit: BoxFit.contain,
+                      errorBuilder: (_, _, _) => const Center(
+                        child: Icon(
+                          Icons.broken_image_outlined,
+                          size: 56,
+                          color: Colors.white54,
+                        ),
                       ),
                     ),
                   ),
                 ),
               ),
             ),
+          ),
+        );
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final rotation = gravityRotation;
+    return Scaffold(
+      backgroundColor: Colors.black,
+      body: Stack(
+        children: [
+          Positioned.fill(
+            child: rotation == null
+                ? _buildViewer(0)
+                : ValueListenableBuilder<double>(
+                    valueListenable: rotation,
+                    builder: (context, angle, _) =>
+                        _buildViewer(snappedGravityRotation(angle)),
+                  ),
           ),
           SafeArea(
             child: Align(

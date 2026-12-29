@@ -29,8 +29,31 @@ typedef CaptureTask = ({
   double top,
   double width,
   double height,
+  int counterClockwiseRotationDegrees,
   bool crop,
 });
+
+/// 根据重力角（拍摄页元素旋转角，顺时针为正）判定拍摄图像需要逆时针旋转的角度。
+///
+/// 返回 0 / 90 / 180 / 270：
+/// - [-45°, 45°)：正常竖直，不旋转；
+/// - [45°, 135°)：左侧边朝下，逆时针 90°；
+/// - [135°, 180°] 或 [-180°, -135°)：倒置，旋转 180°；
+/// - [-135°, -45°)：右侧边朝下，逆时针 270°（即顺时针 90°）。
+int captureImageRotationDegrees(double gravityDegrees) {
+  final normalized =
+      ((gravityDegrees + 180) % 360 + 360) % 360 - 180;
+  if (normalized >= -45 && normalized < 45) return 0;
+  if (normalized >= 45 && normalized < 135) return 90;
+  if (normalized >= -135 && normalized < -45) return 270;
+  return 180;
+}
+
+/// 当前重力角是否处于横持区间（左侧边朝下或右侧边朝下）。
+bool captureIsLandscapeTilt(double gravityDegrees) {
+  final rotation = captureImageRotationDegrees(gravityDegrees);
+  return rotation == 90 || rotation == 270;
+}
 
 Uint8List processCaptureTask(CaptureTask task) {
   return processCapturedImage(
@@ -45,15 +68,25 @@ Uint8List processCaptureTask(CaptureTask task) {
             height: task.height,
           )
         : null,
+    counterClockwiseRotationDegrees: task.counterClockwiseRotationDegrees,
   );
 }
 
-Uint8List processCapturedImage(Uint8List captured, {CaptureCrop? crop}) {
+Uint8List processCapturedImage(
+  Uint8List captured, {
+  CaptureCrop? crop,
+  int counterClockwiseRotationDegrees = 0,
+}) {
   final decoded = img.decodeImage(captured);
   if (decoded == null) throw const FormatException('无法解码这张照片');
   final oriented = img.bakeOrientation(decoded);
   final source = crop == null ? oriented : _cropToViewport(oriented, crop);
-  return _encodeWithin(source, 1280, 85);
+  final degrees =
+      ((counterClockwiseRotationDegrees % 360) + 360) % 360;
+  final upright = degrees == 0
+      ? source
+      : img.copyRotate(source, angle: -degrees);
+  return _encodeWithin(upright, 1280, 85);
 }
 
 img.Image _cropToViewport(img.Image source, CaptureCrop crop) {

@@ -3,7 +3,8 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:camera/camera.dart';
-import 'package:flutter/foundation.dart' show compute;
+import 'package:flutter/foundation.dart'
+    show ValueListenable, compute, debugPrint, kDebugMode;
 import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:material_ui/material_ui.dart';
@@ -11,18 +12,22 @@ import 'package:material_ui/material_ui.dart';
 import '../aurora_progress_pill.dart';
 import '../camera_layout.dart';
 import '../channels.dart';
-import '../format.dart';
+import '../gravity_rotation.dart';
 import '../image_processor.dart';
 import '../models.dart';
 import '../session_store.dart';
 import '../settings.dart';
-import '../theme.dart';
+import '../shot_answer_card.dart';
 import '../vision_service.dart';
-import '../widgets.dart';
 
 const Duration _promptCollapseDelay = Duration(seconds: 2);
 const double _drawerHandleHeight = 44;
 const double _drawerHeaderHeight = 48;
+const List<DeviceOrientation> _appOrientations = [
+  DeviceOrientation.portraitUp,
+  DeviceOrientation.landscapeLeft,
+  DeviceOrientation.landscapeRight,
+];
 
 class CameraPage extends StatefulWidget {
   const CameraPage({
@@ -48,6 +53,7 @@ class _CameraPageState extends State<CameraPage>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   late final AnimationController _drawerController;
   late final PageController _pageController;
+  late final GravityRotation _gravityRotation;
   Future<void> _processingChain = Future<void>.value();
   CameraController? _controller;
   String? _cameraError;
@@ -81,17 +87,25 @@ class _CameraPageState extends State<CameraPage>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    unawaited(
+      SystemChrome.setPreferredOrientations(const [
+        DeviceOrientation.portraitUp,
+      ]),
+    );
     _drawerController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 280),
     )..addStatusListener(_onDrawerStatusChanged);
     _pageController = PageController();
+    _gravityRotation = GravityRotation()..start();
     unawaited(_initCamera());
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    unawaited(SystemChrome.setPreferredOrientations(_appOrientations));
+    _gravityRotation.dispose();
     _promptCollapseTimer?.cancel();
     _drawerController.removeStatusListener(_onDrawerStatusChanged);
     _drawerController.dispose();
@@ -287,6 +301,9 @@ class _CameraPageState extends State<CameraPage>
     final vision = widget.vision;
     final cropRect = _cropRect;
     final cropScreenSize = _cropScreenSize;
+    final rotationDegrees = captureImageRotationDegrees(
+      _gravityRotation.value * 180 / math.pi,
+    );
     Uint8List? raw;
     try {
       final file = await controller.takePicture();
@@ -309,6 +326,7 @@ class _CameraPageState extends State<CameraPage>
         vision,
         cropRect,
         cropScreenSize,
+        rotationDegrees,
       ),
     );
   }
@@ -320,6 +338,7 @@ class _CameraPageState extends State<CameraPage>
     VisionService vision,
     Rect? cropRect,
     Size cropScreenSize,
+    int rotationDegrees,
   ) async {
     try {
       final task = (
@@ -330,6 +349,7 @@ class _CameraPageState extends State<CameraPage>
         top: cropRect?.top ?? 0,
         width: cropRect?.width ?? 0,
         height: cropRect?.height ?? 0,
+        counterClockwiseRotationDegrees: rotationDegrees,
         crop: cropRect != null && !cropScreenSize.isEmpty,
       );
       final image = await compute<CaptureTask, Uint8List>(
@@ -366,10 +386,10 @@ class _CameraPageState extends State<CameraPage>
     );
   }
 
-  Rect _layoutFrame(Rect area, Offset? centerRatio) {
+  Rect _layoutFrame(Rect area, Offset? centerRatio, double ratio) {
     final rect = cameraFrameRect(
       area: area,
-      ratio: _frameRatio,
+      ratio: ratio,
       centerRatio: centerRatio,
     );
     _frameArea = area;
@@ -401,6 +421,22 @@ class _CameraPageState extends State<CameraPage>
     setState(() => _frameRatio = ratio);
   }
 
+  void _swapRatioForTilt() {
+    if (!mounted) return;
+    final next = cameraReciprocalRatio(_frameRatio);
+    debugPrint(
+      '[ratio-auto] swap ratio ${_ratioLabel(_frameRatio)} -> ${_ratioLabel(next)}',
+    );
+    setState(() => _frameRatio = next);
+  }
+
+  String _ratioLabel(double ratio) {
+    for (final preset in _ratioPresets) {
+      if ((preset.value - ratio).abs() < 0.0001) return preset.label;
+    }
+    return ratio.toStringAsFixed(2);
+  }
+
   void _togglePromptBadge() {
     _promptCollapseTimer?.cancel();
     if (_promptExpanded) {
@@ -413,30 +449,13 @@ class _CameraPageState extends State<CameraPage>
     });
   }
 
-  Widget _buildRatioBar(BuildContext context) {
-    return Center(
-      child: Material(
-        key: const ValueKey('camera-ratio-bar'),
-        color: Colors.black.withValues(alpha: 0.45),
-        shape: const StadiumBorder(),
-        clipBehavior: Clip.antiAlias,
-        child: Padding(
-          padding: const EdgeInsets.all(5),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (var i = 0; i < _ratioPresets.length; i++) ...[
-                if (i > 0) const SizedBox(width: 4),
-                _RatioChip(
-                  label: _ratioPresets[i].label,
-                  selected: (_ratioPresets[i].value - _frameRatio).abs() < 0.0001,
-                  onTap: () => _selectRatio(_ratioPresets[i].value),
-                ),
-              ],
-            ],
-          ),
-        ),
-      ),
+  Widget _buildRatioBar() {
+    return _RatioBar(
+      presets: _ratioPresets,
+      selectedRatio: _frameRatio,
+      gravityRotation: _gravityRotation,
+      onSelected: _selectRatio,
+      onSwapRatio: _swapRatioForTilt,
     );
   }
 
@@ -483,7 +502,18 @@ class _CameraPageState extends State<CameraPage>
                     bottomInset: media.padding.bottom,
                   );
                   final viewfinderArea = Offset.zero & hudRegion.size;
-                  final frame = _layoutFrame(viewfinderArea, _frameCenterRatio);
+                  final landscapeTilt = captureIsLandscapeTilt(
+                    _gravityRotation.value * 180 / math.pi,
+                  );
+                  final screenRatio = cameraScreenFrameRatio(
+                    _frameRatio,
+                    landscapeTilt: landscapeTilt,
+                  );
+                  final frame = _layoutFrame(
+                    viewfinderArea,
+                    _frameCenterRatio,
+                    screenRatio,
+                  );
                   _cropRect = frame.isEmpty
                       ? null
                       : frame.shift(hudRegion.topLeft);
@@ -553,7 +583,7 @@ class _CameraPageState extends State<CameraPage>
                               screenSize.height -
                               hudRegion.bottom +
                               kCameraHudEdge,
-                          child: _buildRatioBar(context),
+                          child: _buildRatioBar(),
                         ),
                       if (ready)
                         Positioned(
@@ -615,12 +645,22 @@ class _CameraPageState extends State<CameraPage>
                             );
                           },
                           child: Center(
-                            child: _ContinueCaptureButton(
-                              onTap: () => unawaited(_drawerController.reverse()),
+                            child: GravityAligned(
+                              rotation: _gravityRotation,
+                              child: _ContinueCaptureButton(
+                                onTap: () =>
+                                    unawaited(_drawerController.reverse()),
+                              ),
                             ),
                           ),
                         ),
                       ),
+                      if (kDebugMode)
+                        Positioned(
+                          top: topInset + _drawerHeaderHeight + kCameraHudEdge,
+                          left: 12,
+                          child: IgnorePointer(child: _buildGravityDebugBox()),
+                        ),
                     ],
                   );
                 },
@@ -658,12 +698,70 @@ class _CameraPageState extends State<CameraPage>
     );
   }
 
+  Widget _buildGravityDebugBox() {
+    return ValueListenableBuilder<double>(
+      valueListenable: _gravityRotation,
+      builder: (context, radians, _) {
+        final degrees = radians * 180 / math.pi;
+        final snappedDegrees =
+            snappedGravityRotation(radians) * 180 / math.pi;
+        final zone = switch (captureImageRotationDegrees(degrees)) {
+          90 => '左横',
+          270 => '右横',
+          180 => '倒置',
+          _ => '竖直',
+        };
+        return DecoratedBox(
+          key: const ValueKey('camera-gravity-angle'),
+          decoration: BoxDecoration(
+            color: Colors.black.withValues(alpha: 0.55),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            child: Text(
+              '角度 ${degrees.toStringAsFixed(1)}° → ${snappedDegrees.round()}° · '
+              '$zone · ${_ratioLabel(_frameRatio)}',
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildLockIcon() {
+    return GravityAligned(
+      rotation: _gravityRotation,
+      child: const Icon(
+        Icons.lock_outline_rounded,
+        size: 18,
+        color: Colors.white,
+      ),
+    );
+  }
+
   Widget _buildPromptLockBadge() {
     final session = widget.session;
     final expanded = _promptExpanded;
+    final promptText = '${session.promptName}任务 · 提示词已锁定';
+    final rotation = captureImageRotationDegrees(
+      _gravityRotation.value * 180 / math.pi,
+    );
+    final landscapeTilt = rotation == 90 || rotation == 270;
+    final leftSideDown = rotation == 90;
+    const textStyle = TextStyle(
+      color: Colors.white,
+      fontSize: 12,
+      fontWeight: FontWeight.w600,
+    );
     return Semantics(
       button: true,
-      label: expanded ? '${session.promptName}任务 · 提示词已锁定' : '提示词已锁定',
+      label: expanded ? promptText : '提示词已锁定',
       child: Material(
         color: Colors.black.withValues(alpha: 0.45),
         shape: const StadiumBorder(),
@@ -676,41 +774,48 @@ class _CameraPageState extends State<CameraPage>
             curve: Curves.easeOutCubic,
             alignment: Alignment.center,
             child: expanded
-                ? SizedBox(
-                    height: kCameraCircleSize,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(
-                            Icons.lock_outline_rounded,
-                            size: 18,
-                            color: Colors.white,
+                ? landscapeTilt
+                    ? Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 9,
+                          vertical: 12,
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          verticalDirection: leftSideDown
+                              ? VerticalDirection.down
+                              : VerticalDirection.up,
+                          children: [
+                            _buildLockIcon(),
+                            const SizedBox(height: 6),
+                            for (final char in promptText
+                                .split('')
+                                .where((char) => char.trim().isNotEmpty))
+                              GravityAligned(
+                                rotation: _gravityRotation,
+                                child: Text(char, style: textStyle),
+                              ),
+                          ],
+                        ),
+                      )
+                    : SizedBox(
+                        height: kCameraCircleSize,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              _buildLockIcon(),
+                              const SizedBox(width: 6),
+                              Text(promptText, style: textStyle),
+                            ],
                           ),
-                          const SizedBox(width: 6),
-                          Text(
-                            '${session.promptName}任务 · 提示词已锁定',
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  )
-                : const SizedBox(
+                        ),
+                      )
+                : SizedBox(
                     width: kCameraCircleSize,
                     height: kCameraCircleSize,
-                    child: Center(
-                      child: Icon(
-                        Icons.lock_outline_rounded,
-                        size: 18,
-                        color: Colors.white,
-                      ),
-                    ),
+                    child: Center(child: _buildLockIcon()),
                   ),
           ),
         ),
@@ -790,6 +895,85 @@ class _CameraPageState extends State<CameraPage>
       doneCount: doneCount,
       pendingCount: pendingCount,
     );
+    final Widget answerBody = ValueListenableBuilder<double>(
+      valueListenable: _gravityRotation.snappedRotation,
+      builder: (context, angle, _) {
+        final rotationDegrees =
+            ((angle * 180 / math.pi).round() % 360 + 360) % 360;
+        final swapAxes = rotationDegrees == 90 || rotationDegrees == 270;
+        final cardPadding = switch (rotationDegrees) {
+          90 => const EdgeInsets.fromLTRB(2, 14, 14, 14),
+          180 => const EdgeInsets.fromLTRB(14, 14, 14, 2),
+          270 => const EdgeInsets.fromLTRB(14, 14, 2, 14),
+          _ => const EdgeInsets.fromLTRB(14, 2, 14, 14),
+        };
+        final Widget baseAnswerBody = shots.isEmpty
+            ? Center(
+                child: Text(
+                  '还没有拍摄记录，拍一张试试。',
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+              )
+            : PageView.builder(
+                controller: _pageController,
+                itemCount: shots.length,
+                onPageChanged: (index) {
+                  if (_pageIndex != index) {
+                    setState(() => _pageIndex = index);
+                  }
+                },
+                itemBuilder: (context, index) {
+                  final shot = shots[index];
+                  return ShotAnswerCard(
+                    store: widget.store,
+                    session: widget.session,
+                    shot: shot,
+                    index: index,
+                    total: shots.length,
+                    padding: cardPadding,
+                    imageRotation: _gravityRotation.snappedRotation,
+                    onCopy: shot.status == ShotStatus.done &&
+                            (shot.answer?.isNotEmpty ?? false)
+                        ? () => unawaited(_copyAnswer(shot.answer!))
+                        : null,
+                    onSwipeLeft: index < shots.length - 1
+                        ? () => _goToPage(index + 1)
+                        : null,
+                    onSwipeRight: index > 0
+                        ? () => _goToPage(index - 1)
+                        : null,
+                  );
+                },
+              );
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            final logicalWidth =
+                swapAxes ? constraints.maxHeight : constraints.maxWidth;
+            final logicalHeight =
+                swapAxes ? constraints.maxWidth : constraints.maxHeight;
+            return ClipRect(
+              child: OverflowBox(
+                minWidth: 0,
+                minHeight: 0,
+                maxWidth: double.infinity,
+                maxHeight: double.infinity,
+                child: Transform.rotate(
+                  key: const ValueKey('camera-answer-rotation'),
+                  angle: angle,
+                  child: SizedBox(
+                    width: logicalWidth,
+                    height: logicalHeight,
+                    child: baseAnswerBody,
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
     return Material(
       color: scheme.surface,
       clipBehavior: Clip.antiAlias,
@@ -798,40 +982,7 @@ class _CameraPageState extends State<CameraPage>
           Expanded(
             child: Padding(
               padding: EdgeInsets.only(top: topInset),
-              child: shots.isEmpty
-                  ? Center(
-                      child: Text(
-                        '还没有拍摄记录，拍一张试试。',
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: scheme.onSurfaceVariant,
-                        ),
-                      ),
-                    )
-                  : PageView.builder(
-                      controller: _pageController,
-                      itemCount: shots.length,
-                      onPageChanged: (index) {
-                        if (_pageIndex != index) setState(() => _pageIndex = index);
-                      },
-                      itemBuilder: (context, index) {
-                        final shot = shots[index];
-                        return _ShotAnswerCard(
-                          store: widget.store,
-                          session: widget.session,
-                          shot: shot,
-                          index: index,
-                          total: shots.length,
-                          onCopy: shot.status == ShotStatus.done &&
-                                  (shot.answer?.isNotEmpty ?? false)
-                              ? () => unawaited(_copyAnswer(shot.answer!))
-                              : null,
-                          onSwipeLeft: index < shots.length - 1
-                              ? () => _goToPage(index + 1)
-                              : null,
-                          onSwipeRight: index > 0 ? () => _goToPage(index - 1) : null,
-                        );
-                      },
-                    ),
+              child: answerBody,
             ),
           ),
           SizedBox(height: topInset),
@@ -879,282 +1030,26 @@ class _CameraPageState extends State<CameraPage>
                   onTap: () => Navigator.of(context).maybePop(),
                 ),
               ),
-              _DrawerHandleButton(onTap: _toggleDrawer),
+              _DrawerHandleButton(
+                gravityRotation: _gravityRotation,
+                onTap: _toggleDrawer,
+              ),
               if (shots.isNotEmpty)
                 Align(
                   alignment: Alignment.centerRight,
-                  child: AuroraProgressPill(
-                    doneCount: doneCount,
-                    total: shots.length,
-                    pending: pendingCount > 0,
+                  child: GravityAligned(
+                    rotation: _gravityRotation,
+                    child: AuroraProgressPill(
+                      doneCount: doneCount,
+                      total: shots.length,
+                      pending: pendingCount > 0,
+                    ),
                   ),
                 ),
             ],
           ),
         ),
       ),
-    );
-  }
-}
-
-class _ShotAnswerCard extends StatelessWidget {
-  const _ShotAnswerCard({
-    required this.store,
-    required this.session,
-    required this.shot,
-    required this.index,
-    required this.total,
-    this.onCopy,
-    this.onSwipeLeft,
-    this.onSwipeRight,
-  });
-
-  final SessionStore store;
-  final Session session;
-  final Shot shot;
-  final int index;
-  final int total;
-  final VoidCallback? onCopy;
-  final VoidCallback? onSwipeLeft;
-  final VoidCallback? onSwipeRight;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final answer = shot.answer;
-    final hasPartialAnswer = answer != null && answer.trim().isNotEmpty;
-    final imagePath = store.imagePath(session, shot);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 2, 14, 14),
-      child: Container(
-        decoration: BoxDecoration(
-          color: scheme.surfaceContainerLow,
-          borderRadius: BorderRadius.circular(kRadiusBlock),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: _ShotAnswerScrollView(
-          shot: shot,
-          padding: const EdgeInsets.all(14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: imagePath == null
-                        ? null
-                        : () => openFullscreenImage(context, imagePath),
-                    child: ShotThumbnail(
-                      store: store,
-                      session: session,
-                      shot: shot,
-                      size: 54,
-                      radius: 14,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          formatClock(shot.createdAt),
-                          style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
-                        ),
-                        const SizedBox(height: 6),
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 4,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            StatusChip(status: shot.status),
-                            Text(
-                              '${index + 1}/$total',
-                              style: theme.textTheme.labelMedium?.copyWith(
-                                color: scheme.onSurfaceVariant,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (onCopy != null)
-                    IconButton(
-                      tooltip: '复制答案',
-                      onPressed: onCopy,
-                      icon: const Icon(Icons.copy_rounded, size: 19),
-                      style: IconButton.styleFrom(
-                        foregroundColor: scheme.onSurfaceVariant,
-                        backgroundColor: scheme.surface,
-                        fixedSize: const Size(38, 38),
-                        padding: EdgeInsets.zero,
-                      ),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              switch (shot.status) {
-                ShotStatus.pending => Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: scheme.surface,
-                      borderRadius: BorderRadius.circular(kRadiusTab),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2.4,
-                                color: scheme.primary,
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    hasPartialAnswer ? '正在生成答案' : '识别中',
-                                    style: theme.textTheme.titleSmall
-                                        ?.copyWith(fontWeight: FontWeight.w700),
-                                  ),
-                                  if (!hasPartialAnswer) ...[
-                                    const SizedBox(height: 3),
-                                    Text(
-                                      '答案生成后会直接显示在这里，可以继续拍下一张。',
-                                      style: theme.textTheme.bodySmall?.copyWith(
-                                        color: scheme.onSurfaceVariant,
-                                        height: 1.45,
-                                      ),
-                                    ),
-                                  ],
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                        if (hasPartialAnswer) ...[
-                          const SizedBox(height: 12),
-                          AnswerMarkdown(data: answer),
-                        ],
-                      ],
-                    ),
-                  ),
-                ShotStatus.done => answer == null || answer.isEmpty
-                    ? Text(
-                        '模型没有返回内容。',
-                        style: theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
-                      )
-                    : AnswerMarkdown(
-                        data: answer,
-                        onSwipeLeft: onSwipeLeft,
-                        onSwipeRight: onSwipeRight,
-                      ),
-                ShotStatus.error => Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: scheme.errorContainer.withValues(alpha: 0.7),
-                      borderRadius: BorderRadius.circular(kRadiusTab),
-                    ),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Icon(Icons.error_outline_rounded, size: 20, color: scheme.onErrorContainer),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                '这张没有识别成功',
-                                style: theme.textTheme.titleSmall?.copyWith(
-                                  color: scheme.onErrorContainer,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                shot.error ?? '请检查模型配置后再试。',
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  color: scheme.onErrorContainer,
-                                  height: 1.5,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-              },
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ShotAnswerScrollView extends StatefulWidget {
-  const _ShotAnswerScrollView({
-    required this.shot,
-    required this.padding,
-    required this.child,
-  });
-
-  final Shot shot;
-  final EdgeInsetsGeometry padding;
-  final Widget child;
-
-  @override
-  State<_ShotAnswerScrollView> createState() => _ShotAnswerScrollViewState();
-}
-
-class _ShotAnswerScrollViewState extends State<_ShotAnswerScrollView> {
-  final ScrollController _controller = ScrollController();
-  int _lastPendingLength = 0;
-
-  @override
-  void didUpdateWidget(covariant _ShotAnswerScrollView oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    final shot = widget.shot;
-    final length = shot.answer?.length ?? 0;
-    if (shot.status == ShotStatus.pending && length > _lastPendingLength) {
-      _lastPendingLength = length;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || !_controller.hasClients) return;
-        _controller.jumpTo(_controller.position.maxScrollExtent);
-      });
-    } else if (shot.status != ShotStatus.pending) {
-      _lastPendingLength = 0;
-    }
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return SingleChildScrollView(
-      controller: _controller,
-      padding: widget.padding,
-      child: widget.child,
     );
   }
 }
@@ -1191,8 +1086,12 @@ class _BackChevronButton extends StatelessWidget {
 }
 
 class _DrawerHandleButton extends StatelessWidget {
-  const _DrawerHandleButton({required this.onTap});
+  const _DrawerHandleButton({
+    required this.gravityRotation,
+    required this.onTap,
+  });
 
+  final ValueListenable<double> gravityRotation;
   final VoidCallback onTap;
 
   @override
@@ -1207,11 +1106,14 @@ class _DrawerHandleButton extends StatelessWidget {
           width: 56,
           height: _drawerHandleHeight,
           child: Center(
-            child: SvgPicture.asset(
-              'assets/icons/document.svg',
-              width: 26,
-              height: 26,
-              colorFilter: ColorFilter.mode(scheme.primary, BlendMode.srcIn),
+            child: GravityAligned(
+              rotation: gravityRotation,
+              child: SvgPicture.asset(
+                'assets/icons/document.svg',
+                width: 26,
+                height: 26,
+                colorFilter: ColorFilter.mode(scheme.primary, BlendMode.srcIn),
+              ),
             ),
           ),
         ),
@@ -1323,22 +1225,186 @@ class _ViewfinderPainter extends CustomPainter {
       oldDelegate.rect != rect;
 }
 
+class _RatioBar extends StatefulWidget {
+  const _RatioBar({
+    required this.presets,
+    required this.selectedRatio,
+    required this.gravityRotation,
+    required this.onSelected,
+    required this.onSwapRatio,
+  });
+
+  final List<({String label, double value})> presets;
+  final double selectedRatio;
+  final ValueListenable<double> gravityRotation;
+  final ValueChanged<double> onSelected;
+  final VoidCallback onSwapRatio;
+
+  @override
+  State<_RatioBar> createState() => _RatioBarState();
+}
+
+class _RatioBarState extends State<_RatioBar>
+    with SingleTickerProviderStateMixin {
+  static const double _chipGap = 4;
+
+  late final AnimationController _controller;
+  late int _fromIndex;
+  late int _selectedIndex;
+  bool _landscapeTilt = false;
+  bool _pendingInitialSwap = false;
+
+  int _indexFor(double ratio) {
+    final index = widget.presets.indexWhere(
+      (preset) => (preset.value - ratio).abs() < 0.0001,
+    );
+    return index < 0 ? 0 : index;
+  }
+
+  bool _isLandscapeTilt() =>
+      captureIsLandscapeTilt(widget.gravityRotation.value * 180 / math.pi);
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedIndex = _indexFor(widget.selectedRatio);
+    _fromIndex = _selectedIndex;
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 240),
+    )..value = 1;
+    widget.gravityRotation.addListener(_onGravityChanged);
+    debugPrint(
+      '[ratio-auto] listener attached, angle='
+      '${(widget.gravityRotation.value * 180 / math.pi).toStringAsFixed(1)}° '
+      'landscape=${_isLandscapeTilt()}',
+    );
+    if (_isLandscapeTilt()) {
+      _pendingInitialSwap = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_pendingInitialSwap) return;
+        _pendingInitialSwap = false;
+        if (!_isLandscapeTilt()) return;
+        _landscapeTilt = true;
+        widget.onSwapRatio();
+      });
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _RatioBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final nextIndex = _indexFor(widget.selectedRatio);
+    if (nextIndex == _selectedIndex) return;
+    _fromIndex = _selectedIndex;
+    _selectedIndex = nextIndex;
+    _controller.forward(from: 0);
+  }
+
+  void _onGravityChanged() {
+    final landscapeTilt = _isLandscapeTilt();
+    if (landscapeTilt == _landscapeTilt) return;
+    _pendingInitialSwap = false;
+    _landscapeTilt = landscapeTilt;
+    debugPrint(
+      '[ratio-auto] tilt changed to landscape=$landscapeTilt at '
+      '${(widget.gravityRotation.value * 180 / math.pi).toStringAsFixed(1)}°',
+    );
+    widget.onSwapRatio();
+  }
+
+  @override
+  void dispose() {
+    widget.gravityRotation.removeListener(_onGravityChanged);
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    const chipSize = kCameraCircleSize;
+    const step = chipSize + _chipGap;
+    return Center(
+      child: Material(
+        key: const ValueKey('camera-ratio-bar'),
+        color: Colors.black.withValues(alpha: 0.45),
+        shape: const StadiumBorder(),
+        clipBehavior: Clip.antiAlias,
+        child: Padding(
+          padding: const EdgeInsets.all(5),
+          child: AnimatedBuilder(
+            animation: _controller,
+            builder: (context, _) {
+              final rawT = _controller.value;
+              final moveT = Curves.easeInOutCubic.transform(rawT);
+              final shrink = 1 - 0.35 * math.sin(math.pi * rawT);
+              final fromX = _fromIndex * step + chipSize / 2;
+              final toX = _selectedIndex * step + chipSize / 2;
+              final centerX = fromX + (toX - fromX) * moveT;
+              final radius = chipSize / 2 * shrink;
+              Color textColorFor(int index) {
+                final chipX = index * step + chipSize / 2;
+                final covered = (chipX - centerX).abs() <= radius;
+                return covered ? Colors.black : Colors.white;
+              }
+
+              return Stack(
+                children: [
+                  Positioned(
+                    left: centerX - radius,
+                    top: chipSize / 2 - radius,
+                    width: radius * 2,
+                    height: radius * 2,
+                    child: const DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                  ),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      for (var i = 0; i < widget.presets.length; i++) ...[
+                        if (i > 0) const SizedBox(width: _chipGap),
+                        _RatioChip(
+                          label: widget.presets[i].label,
+                          textColor: textColorFor(i),
+                          gravityRotation: widget.gravityRotation,
+                          onTap: () =>
+                              widget.onSelected(widget.presets[i].value),
+                        ),
+                      ],
+                    ],
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _RatioChip extends StatelessWidget {
   const _RatioChip({
     required this.label,
-    required this.selected,
+    required this.textColor,
+    required this.gravityRotation,
     required this.onTap,
   });
 
   final String label;
-  final bool selected;
+  final Color textColor;
+  final ValueListenable<double> gravityRotation;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Material(
-      color: selected ? Colors.white : Colors.transparent,
+      color: Colors.transparent,
       shape: const CircleBorder(),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -1348,12 +1414,15 @@ class _RatioChip extends StatelessWidget {
           width: kCameraCircleSize,
           height: kCameraCircleSize,
           child: Center(
-            child: Text(
-              label,
-              style: theme.textTheme.labelSmall?.copyWith(
-                color: selected ? Colors.black : Colors.white,
-                fontSize: 11,
-                fontWeight: FontWeight.w700,
+            child: GravityAligned(
+              rotation: gravityRotation,
+              child: Text(
+                label,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: textColor,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
             ),
           ),
